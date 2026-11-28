@@ -9,6 +9,7 @@ import { configuredChartRunner } from "@/lib/charts";
 import { gstPortalLookup } from "@/workflows/gst-portal";
 import { configuredKnowledge } from "@/lib/knowledge";
 import { configuredSupplier } from "@/lib/supplier";
+import { recallNote } from "@/lib/memory";
 
 export class ApprovalSecretMissingError extends Error {
   constructor() {
@@ -64,6 +65,8 @@ export function buildKhataAgent(opts: {
     supplier: configuredSupplier(),
     // Official GST rates to answer from, when SUPABASE_EMBED_KEY is set.
     knowledge: configuredKnowledge(),
+    // What Munshi remembers that matters to the message: by meaning and by the customers it names.
+    recall: (text, customerNames) => recallNote(opts.db, opts.merchant.id, text, customerNames),
     // Charts drawn in a Vercel Sandbox, when CHART_SANDBOX_SNAPSHOT is set.
     charts: configuredChartRunner(),
     // GST portal lookups in a sandboxed browser, run as a background workflow.

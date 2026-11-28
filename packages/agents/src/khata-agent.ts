@@ -136,6 +136,11 @@ export type KhataAgentOptions = {
   charts?: ChartRunner;
   /** Starts a background lookup on the official GST portal. */
   portal?: { start(question: string): Promise<void | "no_inbox"> };
+  /**
+   * What Munshi remembers that matters to this message (the owner's words, and the customers it
+   * names), as a note. Without it, the shop's latest facts are shown whatever the message is.
+   */
+  recall?: (text: string, customerNames: string[]) => Promise<string | null>;
 };
 
 const SHOP_FACTS_SHOWN = 12;
@@ -146,7 +151,7 @@ async function shopFactsNote(store: KhataStore) {
   return facts.length ? `What the owner asked you to remember about the shop:\n${facts.map((m) => `- ${m.fact}`).join("\n")}` : null;
 }
 
-export function createKhataAgent({ model, store, shopName, language, approvalSecret, channel, detectLanguage, extraNote, specialists = true, onRoute, supplier, knowledge, charts, portal }: KhataAgentOptions) {
+export function createKhataAgent({ model, store, shopName, language, approvalSecret, channel, detectLanguage, extraNote, specialists = true, onRoute, supplier, knowledge, charts, portal, recall }: KhataAgentOptions) {
   // One lookup per turn for each note; every step of the loop reuses it. Failures aren't fatal.
   let shopFacts: Promise<string | null> | undefined;
   let languageRule: Promise<string | null> | undefined;
@@ -200,7 +205,7 @@ export function createKhataAgent({ model, store, shopName, language, approvalSec
       // language and the freshness rule are the last thing it reads. The freshness rule stops once
       // this turn has a tool result: shown on every step, the model kept re-calling tools until the
       // step limit and never answered. The desk, language and shop facts are looked up together.
-      shopFacts ??= shopFactsNote(store).catch(() => null);
+      shopFacts ??= (recall ? mentionsFor(messages).then((found) => recall(latestOwnerText(messages) ?? "", [...new Set(found.flatMap((m) => m.customers))])) : shopFactsNote(store)).catch(() => null);
       const [rule, facts, routed, found] = await Promise.all([replyRule(messages), shopFacts, routeFor(messages), mentionsFor(messages)]);
       const fresh = hasResultThisTurn(messages) ? null : FRESH_FIGURES_RULE;
       const recordIt = reportsEntry(latestOwnerText(messages)) && !entrySettledThisTurn(messages);

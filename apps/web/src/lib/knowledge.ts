@@ -82,6 +82,14 @@ export function createSupabaseKnowledge({ db, embed }: { db: Pick<SupabaseClient
   };
 }
 
+/** The `embed` Edge Function (gte-small), when SUPABASE_EMBED_KEY is set: GST search and memory recall use it. */
+export function configuredEmbedder(): Embed | undefined {
+  const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_EMBED_KEY;
+  if (!base || !key) return undefined;
+  return createEdgeEmbedder(process.env.SUPABASE_EMBED_URL ?? `${base}/functions/v1/embed`, key);
+}
+
 /** The GST knowledge base, when SUPABASE_EMBED_KEY is set (the `embed` function's shared key). */
 export function configuredKnowledge(): KnowledgeBase | undefined {
   const base = process.env.NEXT_PUBLIC_SUPABASE_URL;

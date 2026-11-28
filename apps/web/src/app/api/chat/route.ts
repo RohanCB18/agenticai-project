@@ -8,6 +8,7 @@ import { createClient } from "@/lib/supabase/server";
 import { watchPayouts } from "@/lib/supplier-payouts";
 import { flushTraces, traced } from "@/lib/telemetry";
 import { closeStaleApprovals, replySummary, saveWebChat } from "@/lib/web-chat";
+import { learnFromTurn } from "@/lib/memory";
 
 export const maxDuration = 60;
 
@@ -46,10 +47,13 @@ export async function POST(request: Request) {
   // owner's chat app, where the Haan button lives).
   // A supplier payment from the balance still on its way gets watched too, so the owner hears
   // "Paid" on their chat app within seconds (one quick read when nothing is on its way).
+  // The finished exchange, for memory to learn from (set when the stream ends).
+  let exchange: { owner: string; reply: string } | null = null;
   after(async () => {
     await flushTraces();
     const admin = createAdminClient();
     await alertLowStock(admin, merchant.id);
+    if (exchange) await learnFromTurn(admin, merchant.id, { ...exchange, source });
     await watchPayouts(admin, merchant.id, { forMs: 25_000 }).catch((error: unknown) =>
       console.error("[munshi] payout watch failed:", error instanceof Error ? error.message : error),
     );
@@ -68,6 +72,10 @@ export async function POST(request: Request) {
       // client: the owner was checked above, and the request's cookies may be gone by now.
       onEnd: async ({ messages: updated, responseMessage, isAborted }) => {
         console.info(`[munshi] chat run: ${desk ?? "?"} desk, ${replySummary(responseMessage as KhataUIMessage)}${isAborted ? " (stopped)" : ""}`);
+        const words = (m: { parts?: { type: string; text?: string }[] } | undefined) => (m?.parts ?? []).flatMap((p) => (p.type === "text" && p.text ? [p.text] : [])).join(" ").trim();
+        const owner = words(lastUser as never);
+        const reply = words(responseMessage as never);
+        if (owner && reply && !isAborted) exchange = { owner, reply };
         await saveWebChat(createAdminClient(), merchant.id, updated as KhataUIMessage[]);
       },
       // Tool and stream errors are masked as "An error occurred." by default. Log the real

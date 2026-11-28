@@ -36,6 +36,7 @@ import { payoutsConfigured } from "@/lib/cashfree-payouts";
 import { reconcilePayouts, watchPayouts } from "@/lib/supplier-payouts";
 import { traced } from "@/lib/telemetry";
 import { ON_DEMAND_KEY, REMINDER_APPROVAL_PREFIX } from "@/workflows/reminder-hook";
+import { learnFromTurn } from "@/lib/memory";
 import { rememberInThread } from "./history";
 import type { ChannelSender, Inbound, LinkButton, MessagingChannel } from "./types";
 
@@ -217,6 +218,8 @@ export async function handleInbound(inbound: Inbound, sender: ChannelSender) {
   }
   messages = trimThread([...messages, ...responseMessages]);
   await admin.from("agent_threads").upsert({ merchant_id: merchant.id, channel, messages, updated_at: new Date().toISOString() });
+  // What this exchange taught Munshi, learned while the owner reads the reply (it never delays it).
+  const learning = ownerText && text ? learnFromTurn(admin, merchant.id, { owner: ownerText, reply: text, source: channel }) : null;
 
   // New payment links: make sure the owner gets the link, with a button to pass it on.
   // Receipts come from the tools' own output, so the owner can tell what was really saved. The web
@@ -289,6 +292,8 @@ export async function handleInbound(inbound: Inbound, sender: ChannelSender) {
   if (toolOutputs(responseMessages, "paySupplier").some((o) => (o as { status?: string }).status === "payout_started")) {
     await watchPayouts(admin, merchant.id, { forMs: watchTime(startedAt) }).catch(logWatchError);
   }
+  // Finished before the function ends, or the platform may stop it halfway.
+  await learning;
 }
 
 /** The words of Munshi's last reply in the thread ("" if there is none). */
