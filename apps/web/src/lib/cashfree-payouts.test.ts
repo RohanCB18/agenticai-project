@@ -1,6 +1,6 @@
 import { constants, createHmac, generateKeyPairSync, privateDecrypt } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createTransfer, parsePayoutEvent, payoutDelivery, payoutSignature, payoutStatus, verifyPayoutWebhook } from "./cashfree-payouts";
+import { bodySignatureValid, createTransfer, parsePayoutEvent, payoutDelivery, payoutSignature, payoutStatus, refusedShape, verifyPayoutWebhook } from "./cashfree-payouts";
 import { payoutNotice } from "./supplier-payouts";
 
 afterEach(() => {
@@ -109,5 +109,26 @@ describe("what the owner sees", () => {
     );
     expect(payoutNotice({ ...base, status: "reversed" }, { utr: null, description: null }, "payouts")).toContain("it is back in your Cashfree balance");
     expect(payoutNotice({ ...base, status: "pending" }, { utr: null, description: null }, "payouts")).toBeNull();
+  });
+});
+
+
+describe("a Payouts webhook signed in the body", () => {
+  it("is accepted with the right secret, and refused when anything changed", () => {
+    const fields = { event: "TRANSFER_SUCCESS", transferId: "munshi_1", utr: "1795750630696151", eventTime: "2026-11-28 12:01:30" };
+    const joined = Object.keys(fields).sort().map((k) => fields[k as keyof typeof fields]).join("");
+    const signature = createHmac("sha256", "payout-secret").update(joined).digest("base64");
+    const raw = JSON.stringify({ ...fields, signature });
+    expect(bodySignatureValid(raw, "payout-secret")).toBe(true);
+    expect(bodySignatureValid(raw.replace("munshi_1", "munshi_2"), "payout-secret")).toBe(false);
+    expect(bodySignatureValid(raw, "another-secret")).toBe(false);
+    expect(bodySignatureValid(JSON.stringify(fields), "payout-secret")).toBe(false);
+  });
+
+  it("is described in the logs by its shape, never its values", () => {
+    const headers = new Headers({ "x-webhook-timestamp": "1", "x-webhook-version": "2025-01-01" });
+    const shape = refusedShape('{"type":"TRANSFER_SUCCESS","data":{"utr":"1795"},"signature":"secret-ish"}', headers);
+    expect(shape).toBe("type TRANSFER_SUCCESS; headers: timestamp yes, signature no, version 2025-01-01; body fields: data,signature,type");
+    expect(shape).not.toContain("1795");
   });
 });

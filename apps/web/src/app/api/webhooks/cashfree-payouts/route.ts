@@ -1,5 +1,5 @@
 import { after } from "next/server";
-import { payoutDelivery, payoutsConfigured } from "@/lib/cashfree-payouts";
+import { payoutDelivery, payoutsConfigured, refusedShape } from "@/lib/cashfree-payouts";
 import { notifyOwner } from "@/lib/payments";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { payoutNotice, settlePayout } from "@/lib/supplier-payouts";
@@ -19,7 +19,10 @@ export async function POST(request: Request) {
   // Logged, so a webhook that never comes (or is refused) shows up in the logs.
   console.info(`[munshi] payouts webhook: ${delivery.kind === "event" ? `${delivery.event.transferId} ${delivery.event.status} (${delivery.event.statusCode ?? "-"})` : delivery.kind}`);
   if (delivery.kind === "ignore") return Response.json({ ignored: true });
-  if (delivery.kind === "reject") return new Response("Invalid signature", { status: 401 });
+  if (delivery.kind === "reject") {
+    console.warn(`[munshi] payouts webhook refused: ${refusedShape(raw, request.headers)}`);
+    return new Response("Invalid signature", { status: 401 });
+  }
 
   const { event } = delivery;
   const db = createAdminClient();

@@ -396,6 +396,17 @@ export function createSupabaseKhataStore(db: SupabaseClient, merchantId: string,
       return rows.map(toSupplier);
     },
 
+    async soldSince(since) {
+      // Sales take stock out: at the counter, online, or a sale the owner told Munshi about.
+      const rows = must(
+        await db.from("stock_movements").select("product_id, delta").eq("merchant_id", merchantId).eq("reason", "sale").lt("delta", 0).gte("created_at", since.toISOString()).limit(5000),
+        "Read sales",
+      ) as { product_id: string; delta: number | string }[];
+      const sold = new Map<string, number>();
+      for (const r of rows) sold.set(r.product_id, (sold.get(r.product_id) ?? 0) - Number(r.delta));
+      return sold;
+    },
+
     async recentSupplierPayouts(supplierId) {
       const rows = must(
         await db

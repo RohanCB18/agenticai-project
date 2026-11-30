@@ -100,7 +100,7 @@ export function readQuote(quoteId: string): QuoteContents | null {
 }
 
 /** The quote id from the latest successful askSupplierQuote in the conversation, if any. */
-const QUOTING_TOOLS = new Set(["askSupplierQuote", "askWholesaler"]);
+const QUOTING_TOOLS = new Set(["askSupplierQuote", "askWholesaler", "planRestock"]);
 
 export function latestQuoteId(messages: ModelMessage[]): string | null {
   let found: string | null = null;

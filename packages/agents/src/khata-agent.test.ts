@@ -354,6 +354,7 @@ describe("specialist desks", () => {
       "makeChart",
       "paySupplier",
       "placeSupplierOrder",
+      "planRestock",
       "recall",
       "recordSale",
       "remember",

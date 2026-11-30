@@ -1,5 +1,5 @@
 import "server-only";
-import { constants, publicEncrypt } from "node:crypto";
+import { constants, createHmac, publicEncrypt, timingSafeEqual } from "node:crypto";
 import { cashfreeName, type PayoutAccount, verifyWebhookSignature } from "@/lib/cashfree";
 
 // Cashfree Payouts, API v2 (x-api-version 2024-01-01): paying suppliers from the shop's Cashfree
@@ -161,10 +161,57 @@ export function parsePayoutEvent(raw: string): PayoutEvent | null {
   return transferEvent(event.data);
 }
 
-/** Payouts webhooks are signed like Payment Links ones, with the Payouts client secret. */
+/**
+ * A signature carried in the body, the way Cashfree's Payouts dashboard test (and its older webhook
+ * format) signs: every other top-level field, sorted by name, values joined, HMAC-SHA256 with the
+ * client secret, base64.
+ */
+export function bodySignatureValid(rawBody: string, secret: string): boolean {
+  let body: Record<string, unknown>;
+  try {
+    body = JSON.parse(rawBody) as Record<string, unknown>;
+  } catch {
+    return false;
+  }
+  const given = body.signature;
+  if (typeof given !== "string" || !given) return false;
+  const joined = Object.keys(body)
+    .filter((key) => key !== "signature")
+    .sort()
+    .map((key) => {
+      const value = body[key];
+      return value !== null && typeof value === "object" ? JSON.stringify(value) : String(value ?? "");
+    })
+    .join("");
+  const expected = Buffer.from(createHmac("sha256", secret).update(joined).digest("base64"));
+  const actual = Buffer.from(given);
+  return expected.length === actual.length && timingSafeEqual(expected, actual);
+}
+
+/**
+ * Payouts webhooks: signed like Payment Links ones (headers, timestamp + body), with the Payouts
+ * client secret; or, failing that, with a signature in the body. Live on 28 Nov a transfer update
+ * was refused on the header check although the same secret had just made the transfer.
+ */
 export function verifyPayoutWebhook(rawBody: string, timestamp: string | null, signature: string | null) {
   const secret = process.env.CASHFREE_PAYOUT_CLIENT_SECRET;
-  return Boolean(secret) && verifyWebhookSignature(rawBody, timestamp, signature, secret!);
+  if (!secret) return false;
+  return verifyWebhookSignature(rawBody, timestamp, signature, secret) || bodySignatureValid(rawBody, secret);
+}
+
+/** What a refused webhook looked like, for the logs: which signature parts came, never their values. */
+export function refusedShape(rawBody: string, headers: Headers): string {
+  let keys: string[] = [];
+  let type = "?";
+  try {
+    const body = JSON.parse(rawBody) as Record<string, unknown>;
+    keys = Object.keys(body).sort();
+    type = typeof body.type === "string" ? body.type : typeof body.event === "string" ? body.event : "?";
+  } catch {
+    keys = ["(not JSON)"];
+  }
+  const has = (name: string) => (headers.get(name) ? "yes" : "no");
+  return `type ${type}; headers: timestamp ${has("x-webhook-timestamp")}, signature ${has("x-webhook-signature")}, version ${headers.get("x-webhook-version") ?? "-"}; body fields: ${keys.join(",")}`;
 }
 
 export type PayoutDelivery = { kind: "ignore" } | { kind: "reject" } | { kind: "event"; event: PayoutEvent };

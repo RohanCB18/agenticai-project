@@ -22,6 +22,7 @@ import { rankByName } from "./match";
 import { rankProducts, tooClose } from "./staples";
 import type { Customer, KhataStore, Product, Supplier } from "./store";
 import { latestQuoteId, type QuoteRequestItem, readQuote, SupplierError, type SupplierAgent } from "./supplier";
+import { planItems, planStock } from "./planning";
 
 const Rupees = z
   .number()
@@ -859,6 +860,40 @@ export function createKhataTools(store: KhataStore, shopName = "your shop", opti
           };
         } catch (error) {
           return supplierDown(supplier.name, error);
+        }
+      },
+    }),
+
+    planRestock: tool({
+      description:
+        'Plan stock for a goal ("weekend aa raha hai, stock tayyar karo", "agle hafte ke liye maal mangwa lo"): works out from the last week\'s sales what each product needs for the coming days, and gets the wholesaler\'s quote for it. Pass the days to cover: a weekend is 3, a week 7.',
+      inputSchema: z.object({ days: z.number().int().min(1).max(30).describe("Days the stock should last: weekend 3, a week 7, festival week 7-10") }),
+      execute: async ({ days }) => {
+        if (!supplier) return NO_SUPPLIER;
+        if (!store.soldSince) return { status: "no_sales_data", hint: "Use askSupplierQuote for what is low." };
+        const products = await store.listProducts();
+        const sold = await store.soldSince(new Date(Date.now() - 7 * 24 * 60 * 60_000));
+        const plan = planStock(products, sold, days);
+        if (plan.length === 0) return { status: "nothing_needed", days, hint: "Everything will last these days on last week's sales. Tell the owner so." };
+        const why = plan.map((l) => ({ item: l.product.name, order: `${l.order} ${l.product.unit}`, why: l.why }));
+        try {
+          const quote = await supplier.quote(planItems(plan), shopName);
+          return {
+            status: quote.quoteId ? "quoted" : "nothing_quoted",
+            days,
+            plan: why,
+            supplier: quote.supplier,
+            lines: quote.lines.map((l) => ({ item: l.item, quantity: `${l.quantity} ${l.unit}`, amount: l.amount, ...(l.note ? { note: l.note } : {}) })),
+            unavailable: quote.unavailable,
+            total: quote.total,
+            discount: quote.discount,
+            deliverySlot: quote.deliverySlot,
+            ...(quote.meetsMinimum ? {} : { belowMinimum: `${quote.supplier} takes orders from ${quote.minimumOrder}` }),
+            quoteId: quote.quoteId,
+            hint: "Give the owner the plan item by item with its reason (short), then the wholesaler's total and delivery, and what it can't supply. Ask once whether to order. Only if they say yes, call placeSupplierOrder.",
+          };
+        } catch (error) {
+          return { ...supplierDown(supplier.name, error), plan: why };
         }
       },
     }),
