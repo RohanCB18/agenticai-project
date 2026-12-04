@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import type { KhataUIMessage } from "@munshi/agents";
 import { completedActionsInParts, receiptLines } from "@munshi/agents/receipts";
+import { button } from "@/components/ui/kit";
 
 type Part = Extract<KhataUIMessage["parts"][number], { type: `tool-${string}` }>;
 type Decide = (response: { id: string; approved: boolean; reason?: string }) => void;
@@ -52,21 +53,26 @@ export function ToolPart({ part, onDecision }: { part: Part; onDecision: Decide 
   }
 
   if (part.state === "input-streaming" || part.state === "input-available") {
-    return <p className="text-sm text-muted">{label}…</p>;
+    return (
+      <p className="inline-flex items-center gap-2 self-start rounded-full border border-line bg-surface px-3 py-1 text-sm text-muted shadow-card">
+        <span className="size-3.5 animate-spin rounded-full border-2 border-accent/30 border-t-accent" />
+        {label}…
+      </p>
+    );
   }
 
   if (part.state === "approval-requested" && !part.approval.isAutomatic && name === "placeSupplierOrder") {
     return (
-      <div className="flex max-w-sm flex-col gap-3 rounded-lg border-2 border-accent bg-surface p-4">
-        <p className="text-sm uppercase tracking-wider text-accent">Needs your OK</p>
+      <div className="border-beam relative flex max-w-sm animate-rise flex-col gap-3 overflow-hidden rounded-2xl border border-accent/40 bg-surface p-4 shadow-lift ring-4 ring-accent/10">
+        <p className="flex items-center gap-2 text-xs font-semibold tracking-[0.12em] text-accent uppercase"><span className="size-2 animate-pulse rounded-full bg-accent" />Needs your OK</p>
         <p>Order the quote above from the wholesaler? You pay on delivery.</p>
         <div className="flex gap-2">
-          <button onClick={() => onDecision({ id: part.approval.id, approved: true })} className="rounded-md bg-accent px-4 py-2 font-medium text-on-accent">
+          <button onClick={() => onDecision({ id: part.approval.id, approved: true })} className={button({ className: "flex-1" })}>
             Haan, order karo
           </button>
           <button
             onClick={() => onDecision({ id: part.approval.id, approved: false, reason: "Owner declined" })}
-            className="rounded-md border border-line px-4 py-2"
+            className={button({ variant: "secondary" })}
           >
             Nahi
           </button>
@@ -78,19 +84,19 @@ export function ToolPart({ part, onDecision }: { part: Part; onDecision: Decide 
   if (part.state === "approval-requested" && !part.approval.isAutomatic && name === "paySupplier") {
     const input = part.input as { supplierName?: string; amount?: number };
     return (
-      <div className="flex max-w-sm flex-col gap-3 rounded-lg border-2 border-accent bg-surface p-4">
-        <p className="text-sm uppercase tracking-wider text-accent">Needs your OK</p>
+      <div className="border-beam relative flex max-w-sm animate-rise flex-col gap-3 overflow-hidden rounded-2xl border border-accent/40 bg-surface p-4 shadow-lift ring-4 ring-accent/10">
+        <p className="flex items-center gap-2 text-xs font-semibold tracking-[0.12em] text-accent uppercase"><span className="size-2 animate-pulse rounded-full bg-accent" />Needs your OK</p>
         <p>
           Pay <strong>{input.supplierName}</strong> <strong>₹{input.amount?.toLocaleString("en-IN")}</strong>? Munshi makes a Cashfree payment page for you to pay,
           and Cashfree sends the money on.
         </p>
         <div className="flex gap-2">
-          <button onClick={() => onDecision({ id: part.approval.id, approved: true })} className="rounded-md bg-accent px-4 py-2 font-medium text-on-accent">
+          <button onClick={() => onDecision({ id: part.approval.id, approved: true })} className={button({ className: "flex-1" })}>
             Haan, pay karo
           </button>
           <button
             onClick={() => onDecision({ id: part.approval.id, approved: false, reason: "Owner declined" })}
-            className="rounded-md border border-line px-4 py-2"
+            className={button({ variant: "secondary" })}
           >
             Nahi
           </button>
@@ -102,20 +108,20 @@ export function ToolPart({ part, onDecision }: { part: Part; onDecision: Decide 
   if (part.state === "approval-requested" && !part.approval.isAutomatic) {
     const input = part.input as { customerName?: string; amount?: number };
     return (
-      <div className="flex max-w-sm flex-col gap-3 rounded-lg border-2 border-accent bg-surface p-4">
-        <p className="text-sm uppercase tracking-wider text-accent">Needs your OK</p>
+      <div className="border-beam relative flex max-w-sm animate-rise flex-col gap-3 overflow-hidden rounded-2xl border border-accent/40 bg-surface p-4 shadow-lift ring-4 ring-accent/10">
+        <p className="flex items-center gap-2 text-xs font-semibold tracking-[0.12em] text-accent uppercase"><span className="size-2 animate-pulse rounded-full bg-accent" />Needs your OK</p>
         <p>
           Send <strong>{input.customerName}</strong> a UPI link for{" "}
           {/* The amount the server worked out (the full balance when none was said), not the model's words. */}
           <strong>{part.approval.requestReason ?? (input.amount ? `₹${input.amount.toLocaleString("en-IN")}` : "their full balance")}</strong>?
         </p>
         <div className="flex gap-2">
-          <button onClick={() => onDecision({ id: part.approval.id, approved: true })} className="rounded-md bg-accent px-4 py-2 font-medium text-on-accent">
+          <button onClick={() => onDecision({ id: part.approval.id, approved: true })} className={button({ className: "flex-1" })}>
             Haan, bhejo
           </button>
           <button
             onClick={() => onDecision({ id: part.approval.id, approved: false, reason: "Owner declined" })}
-            className="rounded-md border border-line px-4 py-2"
+            className={button({ variant: "secondary" })}
           >
             Nahi
           </button>
@@ -130,7 +136,7 @@ export function ToolPart({ part, onDecision }: { part: Part; onDecision: Decide 
     return <p className="text-sm text-muted">{denied[name] ?? "Payment link not sent."}</p>;
   }
   if (part.state === "output-error") {
-    return <p className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger">{label} failed: {part.errorText}</p>;
+    return <p className="rounded-xl bg-danger-soft px-3.5 py-2.5 text-sm text-danger">{label} failed: {part.errorText}</p>;
   }
   if (part.state !== "output-available") return null;
   // A saved change appears as its receipt under the reply, worded as on Telegram.
@@ -143,8 +149,8 @@ export function ToolPart({ part, onDecision }: { part: Part; onDecision: Decide 
   const body = output(name, part.output as Record<string, unknown>);
   if (body == null) return null;
   return (
-    <div className="max-w-sm rounded-lg border border-line bg-surface px-4 py-3 text-sm">
-      <p className="mb-1 text-xs uppercase tracking-wider text-muted">{label}</p>
+    <div className="max-w-sm rounded-2xl border border-line bg-surface px-4 py-3.5 text-sm shadow-card">
+      <p className="mb-2 text-[11px] font-semibold tracking-[0.12em] text-accent uppercase">{label}</p>
       {body}
     </div>
   );
@@ -349,7 +355,7 @@ function output(name: string, out: Record<string, unknown>): ReactNode {
         <p>
           {String(out.amount)} to {String(out.supplier)}. Cashfree sends it on to {String(out.to)}.
         </p>
-        <a href={String(out.url)} target="_blank" rel="noreferrer" className="self-start rounded-md bg-accent px-4 py-2 font-medium text-on-accent">
+        <a href={String(out.url)} target="_blank" rel="noreferrer" className={button({ className: "self-start" })}>
           Pay {String(out.amount)}
         </a>
       </div>

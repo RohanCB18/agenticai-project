@@ -2,9 +2,11 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
+import { Copy, ExternalLink, PackagePlus, Power, RefreshCw } from "lucide-react";
+import { button } from "@/components/ui/kit";
 import { addSamples, refillLow, setShopOpen } from "./actions";
 
-const button = "rounded-md border border-line bg-surface px-4 py-2 text-sm font-medium hover:border-accent disabled:opacity-50";
+const secondary = button({ variant: "secondary" });
 
 /** Opens or closes the store, and copies its link. */
 export function OpenControls({ open, url }: { open: boolean; url: string | null }) {
@@ -31,16 +33,17 @@ export function OpenControls({ open, url }: { open: boolean; url: string | null 
 
   return (
     <div className="flex flex-wrap items-center gap-3">
-      <button type="button" onClick={toggle} disabled={pending} className={open ? button : "rounded-md bg-accent px-4 py-2 font-medium text-on-accent disabled:opacity-50"}>
+      <button type="button" onClick={toggle} disabled={pending} className={open ? secondary : button()}>
+        <Power className="size-4" />
         {pending ? "…" : open ? "Close the store" : "Open the online store"}
       </button>
       {open && url && (
         <>
-          <a href={url} target="_blank" rel="noreferrer" className="rounded-md bg-accent px-4 py-2 font-medium text-on-accent">
-            Open the store ↗
+          <a href={url} target="_blank" rel="noreferrer" className={button()}>
+            Open the store <ExternalLink className="size-4" />
           </a>
-          <button type="button" onClick={copy} className={button}>
-            Copy link
+          <button type="button" onClick={copy} className={secondary}>
+            <Copy className="size-4" /> Copy link
           </button>
         </>
       )}
@@ -75,11 +78,11 @@ export function DemoControls() {
 
   return (
     <div className="flex flex-wrap items-center gap-3">
-      <button type="button" onClick={() => run("samples")} disabled={pending} className={button}>
-        Add a supermarket&apos;s range
+      <button type="button" onClick={() => run("samples")} disabled={pending} className={secondary}>
+        <PackagePlus className="size-4" /> Add a supermarket&apos;s range
       </button>
-      <button type="button" onClick={() => run("refill")} disabled={pending} className={button}>
-        Refill low items
+      <button type="button" onClick={() => run("refill")} disabled={pending} className={secondary}>
+        <RefreshCw className={`size-4 ${pending ? "animate-spin" : ""}`} /> Refill low items
       </button>
       {note && <p className="w-full text-sm text-muted">{note}</p>}
     </div>

@@ -1,15 +1,15 @@
-import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { defaultAlertLevel } from "@munshi/agents";
+import { Loading, PageHeader } from "@/components/ui/kit";
 import { getCurrentMerchant } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { Till, type TillCustomer, type TillProduct } from "./till";
 
 export default function CounterPage() {
   return (
-    <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-6">
-      <Suspense fallback={<p className="text-muted">Opening the counter…</p>}>
+    <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 px-4 py-8 sm:px-8">
+      <Suspense fallback={<Loading>Opening the counter…</Loading>}>
         <Counter />
       </Suspense>
     </main>
@@ -40,15 +40,7 @@ async function Counter() {
 
   return (
     <>
-      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-line pb-4">
-        <div>
-          <p className="text-sm uppercase tracking-wider text-muted">Counter</p>
-          <h1 className="font-display text-3xl font-semibold">{merchant.shopName}</h1>
-        </div>
-        <Link href="/dashboard" className="text-sm text-muted underline-offset-4 hover:underline">
-          Back to khata
-        </Link>
-      </header>
+      <PageHeader eyebrow="Counter" title={merchant.shopName} description="Scan or search, take the payment, and stock goes down by itself." />
       <Till products={tillProducts} customers={tillCustomers} />
     </>
   );

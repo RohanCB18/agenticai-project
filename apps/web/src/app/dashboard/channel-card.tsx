@@ -2,6 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { CheckCircle2, ExternalLink, Send } from "lucide-react";
+import { Badge, Card, button } from "@/components/ui/kit";
 import type { MessagingChannel } from "@/lib/channels/types";
 
 type Props = {
@@ -39,43 +41,57 @@ export function ChannelCard({ channel, linkedAs, configured }: Props) {
     }
   }
 
+  const icon = (
+    <span className={`grid size-10 shrink-0 place-items-center rounded-xl text-white ${channel === "telegram" ? "bg-[#229ED9]" : "bg-[#25D366]"}`}>
+      <Send className="size-[18px]" />
+    </span>
+  );
+
   if (linkedAs) {
     return (
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-line bg-surface p-5">
-        <div>
-          <p className="font-medium">{name} connected</p>
-          <p className="text-sm text-muted">Voice notes and texts from {linkedAs} go into this khata.</p>
+      <Card className="flex flex-wrap items-center justify-between gap-4 p-5">
+        <div className="flex min-w-0 items-center gap-3">
+          {icon}
+          <div className="min-w-0">
+            <p className="flex items-center gap-2 font-medium">
+              {name} <Badge tone="success" dot>Connected</Badge>
+            </p>
+            <p className="text-sm text-muted">Voice notes and texts from {linkedAs} go into this khata.</p>
+          </div>
         </div>
-        <button onClick={() => call("DELETE")} disabled={pending} className="text-sm text-muted underline-offset-4 hover:underline disabled:opacity-50">
+        <button onClick={() => call("DELETE")} disabled={pending} className={button({ variant: "ghost", size: "sm" })}>
           Disconnect
         </button>
         {error && <p className="w-full text-sm text-danger">{error}</p>}
-      </div>
+      </Card>
     );
   }
 
   return (
-    <div className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-5">
-      <div>
-        <p className="font-medium">Connect {name}</p>
-        <p className="text-sm text-muted">Send Munshi voice notes from your phone, in any language.</p>
+    <Card className="flex flex-col gap-4 p-5">
+      <div className="flex items-start gap-3">
+        {icon}
+        <div>
+          <p className="font-medium">Connect {name}</p>
+          <p className="text-sm text-muted">Send Munshi voice notes from your phone, in any language.</p>
+        </div>
       </div>
 
       {!configured ? (
-        <p className="text-sm text-muted">{setup}</p>
+        <p className="rounded-xl bg-paper px-3 py-2 text-sm text-muted">{setup}</p>
       ) : link ? (
-        <div className="flex flex-col gap-2 text-sm">
+        <div className="flex flex-col gap-2.5 text-sm">
           {channel === "telegram" && link.url ? (
             <>
-              <a href={link.url} target="_blank" rel="noreferrer" className="self-start rounded-md bg-accent px-4 py-2 font-medium text-on-accent">
-                Open Munshi in Telegram
+              <a href={link.url} target="_blank" rel="noreferrer" className={button({ className: "self-start" })}>
+                Open Munshi in Telegram <ExternalLink className="size-4" />
               </a>
               <p className="text-muted">Tap Start in Telegram. The link works once, for 15 minutes.</p>
             </>
           ) : (
             <>
               <p>From your phone, send this on WhatsApp within 15 minutes:</p>
-              <p className="self-start rounded-md border border-accent bg-paper px-3 py-2 font-mono text-lg tracking-wider">MUNSHI {link.code}</p>
+              <p className="self-start rounded-xl border border-accent/40 bg-accent-soft px-3.5 py-2 font-mono text-lg tracking-wider text-accent">MUNSHI {link.code}</p>
               {link.url && (
                 <a href={link.url} target="_blank" rel="noreferrer" className="self-start text-accent underline-offset-4 hover:underline">
                   Open in WhatsApp
@@ -83,20 +99,16 @@ export function ChannelCard({ channel, linkedAs, configured }: Props) {
               )}
             </>
           )}
-          <button onClick={() => router.refresh()} className="self-start text-muted underline-offset-4 hover:underline">
-            Done, refresh
+          <button onClick={() => router.refresh()} className={button({ variant: "ghost", size: "sm", className: "self-start" })}>
+            <CheckCircle2 className="size-4" /> Done, refresh
           </button>
         </div>
       ) : (
-        <button
-          onClick={() => call("POST")}
-          disabled={pending}
-          className="self-start rounded-md border border-line px-4 py-2 text-sm font-medium hover:border-accent disabled:opacity-50"
-        >
+        <button onClick={() => call("POST")} disabled={pending} className={button({ variant: "secondary", className: "self-start" })}>
           {pending ? "Creating link…" : `Connect ${name}`}
         </button>
       )}
       {error && <p className="text-sm text-danger">{error}</p>}
-    </div>
+    </Card>
   );
 }

@@ -3,22 +3,43 @@
 import { useChat } from "@ai-sdk/react";
 import type { KhataUIMessage } from "@munshi/agents";
 import { lastAssistantMessageIsCompleteWithApprovalResponses } from "ai";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
+import {
+  ArrowUp,
+  Mic,
+  RotateCcw,
+  Sparkles,
+  Square,
+  Volume2,
+} from "lucide-react";
+import { Alert } from "@/components/ui/kit";
+import { Stagger, StaggerItem, Waveform } from "@/components/ui/motion";
+import { cn } from "@/lib/utils";
 import { startNewChat } from "./actions";
 import { footerFor, ReplyFooterView } from "./reply-footer";
 import { ToolPart } from "./tool-part";
 import { useVoice } from "./use-voice";
 
-const DESK_LABELS = { khata: "Khata desk", collections: "Collections desk", stock: "Stock desk", general: "Munshi" } as const;
+const DESK_LABELS = {
+  khata: "Khata desk",
+  collections: "Collections desk",
+  stock: "Stock desk",
+  general: "Munshi",
+} as const;
 
 const SUGGESTIONS = [
-  "Ramesh ne 450 ka saaman liya",
-  "ಫಾತಿಮಾ ಎಷ್ಟು ಬಾಕಿ ಇದೆ?",
-  "Who owes me money?",
-  "Ramesh ko payment link bhejo",
+  { text: "Ramesh ne 450 ka saaman liya", hint: "Record udhaar" },
+  { text: "ಫಾತಿಮಾ ಎಷ್ಟು ಬಾಕಿ ಇದೆ?", hint: "Ask a balance, in Kannada" },
+  { text: "Who owes me money?", hint: "See the khata" },
+  { text: "Ramesh ko payment link bhejo", hint: "Collect over UPI" },
 ];
 
-export function Chat({ initialMessages = [] }: { initialMessages?: KhataUIMessage[] }) {
+export function Chat({
+  initialMessages = [],
+}: {
+  initialMessages?: KhataUIMessage[];
+}) {
   const [input, setInput] = useState("");
   const bottomRef = useRef<HTMLDivElement>(null);
   // Set while the owner is talking rather than typing: replies are spoken back in this language.
@@ -26,7 +47,14 @@ export function Chat({ initialMessages = [] }: { initialMessages?: KhataUIMessag
   // How much of each assistant message has already been spoken, so approval continuations speak only the new part.
   const spoken = useRef<{ id: string; length: number } | null>(null);
 
-  const { messages, setMessages, sendMessage, addToolApprovalResponse, status, error } = useChat<KhataUIMessage>({
+  const {
+    messages,
+    setMessages,
+    sendMessage,
+    addToolApprovalResponse,
+    status,
+    error,
+  } = useChat<KhataUIMessage>({
     // The saved conversation (web_chat_threads); the server saves it again after every reply.
     messages: initialMessages,
     // After the owner approves or denies, continue the agent automatically.
@@ -44,7 +72,10 @@ export function Chat({ initialMessages = [] }: { initialMessages?: KhataUIMessag
   // short of the end in testing. New messages after that scroll smoothly.
   const opened = useRef(false);
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: opened.current ? "smooth" : "auto", block: "end" });
+    bottomRef.current?.scrollIntoView({
+      behavior: opened.current ? "smooth" : "auto",
+      block: "end",
+    });
     opened.current = true;
   }, [messages]);
 
@@ -54,7 +85,10 @@ export function Chat({ initialMessages = [] }: { initialMessages?: KhataUIMessag
     if (status !== "ready" || voiceLanguage.current === undefined) return;
     const last = messages.at(-1);
     if (last?.role !== "assistant") return;
-    const text = last.parts.map((p) => (p.type === "text" ? p.text : "")).join(" ").trim();
+    const text = last.parts
+      .map((p) => (p.type === "text" ? p.text : ""))
+      .join(" ")
+      .trim();
     const from = spoken.current?.id === last.id ? spoken.current.length : 0;
     spoken.current = { id: last.id, length: text.length };
     const fresh = text.slice(from).trim();
@@ -71,11 +105,18 @@ export function Chat({ initialMessages = [] }: { initialMessages?: KhataUIMessag
   }
 
   const recording = voice.state === "recording";
-  const micLabel = recording ? "Stop and send" : voice.state === "transcribing" ? "Listening…" : "Talk to Munshi";
+  const micLabel = recording
+    ? "Stop and send"
+    : voice.state === "transcribing"
+      ? "Listening…"
+      : "Talk to Munshi";
 
   return (
     <>
-      <div className="flex flex-1 flex-col gap-4 overflow-y-auto py-6" aria-live="polite">
+      <div
+        className="no-scrollbar flex flex-1 flex-col gap-5 overflow-y-auto py-6"
+        aria-live="polite"
+      >
         {messages.length > 0 && (
           <button
             type="button"
@@ -85,60 +126,155 @@ export function Chat({ initialMessages = [] }: { initialMessages?: KhataUIMessag
               await startNewChat();
               setMessages([]);
             }}
-            className="self-end text-sm text-muted underline-offset-4 hover:underline disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 self-end rounded-full border border-line bg-surface px-3 py-1 text-xs font-medium text-muted shadow-card transition-colors hover:text-ink disabled:opacity-50"
           >
-            New chat
+            <RotateCcw className="size-3.5" /> New chat
           </button>
         )}
         {messages.length === 0 && (
-          <div className="flex flex-col gap-3">
-            <p className="text-muted">Tap the mic and speak, or try one of these, in any language:</p>
-            <div className="flex flex-wrap gap-2">
-              {SUGGESTIONS.map((s) => (
-                <button key={s} onClick={() => send(s)} className="rounded-full border border-line bg-surface px-3 py-1.5 text-sm hover:border-accent">
-                  {s}
-                </button>
-              ))}
+          <div className="flex flex-1 animate-rise flex-col items-center justify-center gap-6 py-8 text-center">
+            <span className="grid size-16 animate-float place-items-center rounded-3xl bg-accent-soft text-accent shadow-glow">
+              <Sparkles className="size-7" />
+            </span>
+            <div>
+              <h2 className="font-display text-2xl font-semibold tracking-tight">
+                What happened at the shop?
+              </h2>
+              <p className="mt-1 text-muted">
+                Tap the mic and speak, or try one of these, in any language.
+              </p>
             </div>
+            <Stagger className="grid w-full max-w-xl gap-2 sm:grid-cols-2">
+              {SUGGESTIONS.map((s) => (
+                <StaggerItem key={s.text}>
+                  <button
+                    onClick={() => send(s.text)}
+                    className="spotlight group flex h-full w-full flex-col items-start gap-0.5 rounded-2xl border border-line bg-surface p-3.5 text-left shadow-card transition-[border-color,transform,box-shadow] hover:-translate-y-0.5 hover:border-accent/50 hover:shadow-lift"
+                  >
+                    <span className="text-xs font-medium text-accent">
+                      {s.hint}
+                    </span>
+                    <span className="text-sm">{s.text}</span>
+                  </button>
+                </StaggerItem>
+              ))}
+            </Stagger>
           </div>
         )}
 
         {messages.map((message, index) => (
-          <div key={message.id} className={message.role === "user" ? "flex justify-end" : "flex flex-col gap-2"}>
-            {message.parts.map((part, i) => {
-              if (part.type === "text") {
-                return message.role === "user" ? (
-                  <p key={i} className="max-w-[85%] rounded-2xl rounded-br-sm bg-accent px-4 py-2 text-on-accent">
-                    {part.text}
-                  </p>
-                ) : (
-                  <p key={i} className="max-w-[85%] whitespace-pre-wrap">
-                    {part.text}
-                  </p>
-                );
-              }
-              if (part.type.startsWith("tool-")) {
-                return <ToolPart key={i} part={part as never} onDecision={addToolApprovalResponse} />;
-              }
-              return null;
-            })}
-            {message.role === "assistant" && <ReplyFooterView footer={footerFor(messages, index, !(busy && index === messages.length - 1))} />}
-            {message.role === "assistant" && message.metadata?.desk && message.metadata.desk !== "general" && (
-              <p className="text-xs uppercase tracking-wider text-muted">{DESK_LABELS[message.metadata.desk]}</p>
+          <motion.div
+            key={message.id}
+            layout="position"
+            initial={
+              message.role === "user"
+                ? { opacity: 0, x: 24, scale: 0.92 }
+                : { opacity: 0, y: 14 }
+            }
+            animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
+            transition={{ type: "spring", stiffness: 420, damping: 32 }}
+            style={{
+              transformOrigin:
+                message.role === "user" ? "bottom right" : "bottom left",
+            }}
+            className={
+              message.role === "user" ? "flex justify-end" : "flex gap-3"
+            }
+          >
+            {message.role === "assistant" && (
+              <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-xl text-sm font-semibold text-white [background-image:linear-gradient(135deg,var(--accent),var(--accent-2))]">
+                म
+              </span>
             )}
-          </div>
+            <div
+              className={
+                message.role === "user"
+                  ? "contents"
+                  : "flex min-w-0 flex-1 flex-col gap-2"
+              }
+            >
+              {message.parts.map((part, i) => {
+                if (part.type === "text") {
+                  return message.role === "user" ? (
+                    <p
+                      key={i}
+                      className="max-w-[85%] rounded-3xl rounded-br-lg bg-accent px-4 py-2.5 text-on-accent shadow-glow"
+                    >
+                      {part.text}
+                    </p>
+                  ) : (
+                    <p
+                      key={i}
+                      className="max-w-[90%] leading-relaxed whitespace-pre-wrap"
+                    >
+                      {part.text}
+                    </p>
+                  );
+                }
+                if (part.type.startsWith("tool-")) {
+                  return (
+                    <ToolPart
+                      key={i}
+                      part={part as never}
+                      onDecision={addToolApprovalResponse}
+                    />
+                  );
+                }
+                return null;
+              })}
+              {message.role === "assistant" && (
+                <ReplyFooterView
+                  footer={footerFor(
+                    messages,
+                    index,
+                    !(busy && index === messages.length - 1),
+                  )}
+                />
+              )}
+              {message.role === "assistant" &&
+                message.metadata?.desk &&
+                message.metadata.desk !== "general" && (
+                  <p className="text-[11px] font-semibold tracking-[0.12em] text-muted uppercase">
+                    {DESK_LABELS[message.metadata.desk]}
+                  </p>
+                )}
+            </div>
+          </motion.div>
         ))}
 
-        {status === "submitted" && <p className="text-sm text-muted">Munshi is writing…</p>}
+        <AnimatePresence>
+          {status === "submitted" && (
+            <motion.div
+              key="writing"
+              className="flex items-center gap-3 text-sm text-muted"
+              role="status"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, transition: { duration: 0.12 } }}
+            >
+              <span className="flex gap-1 rounded-2xl border border-line bg-surface px-3.5 py-3 shadow-card">
+                {[0, 150, 300].map((d) => (
+                  <span
+                    key={d}
+                    className="size-1.5 animate-bounce rounded-full bg-accent"
+                    style={{ animationDelay: `${d}ms` }}
+                  />
+                ))}
+              </span>
+              Munshi is writing…
+            </motion.div>
+          )}
+        </AnimatePresence>
         {voice.state === "speaking" && (
-          <button onClick={voice.stopSpeaking} className="self-start text-sm text-muted underline-offset-4 hover:underline">
-            Munshi is speaking · Stop
+          <button
+            onClick={voice.stopSpeaking}
+            className="inline-flex items-center gap-2 self-start rounded-full bg-accent-soft px-3 py-1.5 text-sm text-accent"
+          >
+            <Volume2 className="size-4" /> Munshi is speaking · Stop
           </button>
         )}
         {(error || voice.error) && (
-          <p role="alert" className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger">
-            {voice.error ?? readableError(error!)}
-          </p>
+          <Alert>{voice.error ?? readableError(error!)}</Alert>
         )}
         <div ref={bottomRef} />
       </div>
@@ -148,54 +284,95 @@ export function Chat({ initialMessages = [] }: { initialMessages?: KhataUIMessag
           e.preventDefault();
           send(input);
         }}
-        className="flex gap-2 border-t border-line py-4"
+        className="pb-4"
       >
-        <button
-          type="button"
-          onClick={recording ? voice.stop : voice.start}
-          disabled={busy || voice.state === "transcribing"}
-          aria-label={micLabel}
-          aria-pressed={recording}
-          title={micLabel}
-          className={`flex size-11 shrink-0 items-center justify-center rounded-full border disabled:opacity-50 ${
-            recording ? "animate-pulse border-danger bg-danger text-on-accent" : "border-line bg-surface hover:border-accent"
-          }`}
-        >
-          {recording ? <StopIcon /> : <MicIcon />}
-        </button>
-        <label htmlFor="message" className="sr-only">
-          Message
-        </label>
-        <input
-          id="message"
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          placeholder={recording ? "Listening… tap ■ when done" : "Ramesh took ₹450 on credit…"}
-          className="min-w-0 flex-1 rounded-md border border-line bg-surface px-3 py-2.5 outline-none focus-visible:ring-2 focus-visible:ring-accent"
-          autoComplete="off"
-        />
-        <button type="submit" disabled={busy || !input.trim()} className="rounded-md bg-accent px-4 py-2.5 font-medium text-on-accent disabled:opacity-50">
-          Send
-        </button>
+        <div className="flex items-center gap-2 rounded-3xl border border-line bg-surface p-2 shadow-lift transition-[border-color,box-shadow] focus-within:border-accent/60 focus-within:ring-4 focus-within:ring-accent/10">
+          <motion.button
+            whileTap={{ scale: 0.88 }}
+            animate={recording ? { scale: [1, 1.06, 1] } : { scale: 1 }}
+            transition={
+              recording
+                ? { duration: 1.2, repeat: Infinity, ease: "easeInOut" }
+                : { type: "spring", stiffness: 500, damping: 26 }
+            }
+            type="button"
+            onClick={recording ? voice.stop : voice.start}
+            disabled={busy || voice.state === "transcribing"}
+            aria-label={micLabel}
+            aria-pressed={recording}
+            title={micLabel}
+            className={cn(
+              "relative grid size-11 shrink-0 place-items-center rounded-2xl transition-colors disabled:opacity-50",
+              recording
+                ? "bg-danger text-white"
+                : "bg-accent-soft text-accent hover:bg-accent hover:text-on-accent",
+            )}
+          >
+            {recording && (
+              <span className="absolute inset-0 animate-ping rounded-2xl bg-danger/40" />
+            )}
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.span
+                key={recording ? "stop" : "mic"}
+                className="relative grid place-items-center"
+                initial={{ opacity: 0, rotate: -90, scale: 0.5 }}
+                animate={{ opacity: 1, rotate: 0, scale: 1 }}
+                exit={{ opacity: 0, rotate: 90, scale: 0.5 }}
+                transition={{ duration: 0.18 }}
+              >
+                {recording ? (
+                  <Square className="size-4 fill-current" />
+                ) : (
+                  <Mic className="size-5" />
+                )}
+              </motion.span>
+            </AnimatePresence>
+          </motion.button>
+          <label htmlFor="message" className="sr-only">
+            Message
+          </label>
+          <AnimatePresence>
+            {recording && (
+              <motion.span
+                key="wave"
+                initial={{ opacity: 0, width: 0 }}
+                animate={{ opacity: 1, width: "auto" }}
+                exit={{ opacity: 0, width: 0 }}
+                className="ml-1 overflow-hidden"
+              >
+                <Waveform className="h-5 text-danger" />
+              </motion.span>
+            )}
+          </AnimatePresence>
+          <input
+            id="message"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            placeholder={
+              recording
+                ? "Listening… tap ■ when done"
+                : "Ramesh took ₹450 on credit…"
+            }
+            className="min-w-0 flex-1 bg-transparent px-2 py-2.5 outline-none placeholder:text-muted/60"
+            autoComplete="off"
+          />
+          <motion.button
+            whileTap={{ scale: 0.88, rotate: -12 }}
+            animate={{ scale: input.trim() ? 1 : 0.9 }}
+            transition={{ type: "spring", stiffness: 500, damping: 24 }}
+            type="submit"
+            disabled={busy || !input.trim()}
+            aria-label="Send"
+            className="grid size-11 shrink-0 place-items-center rounded-2xl bg-accent text-on-accent shadow-glow transition-[filter,opacity] hover:brightness-110 disabled:opacity-40 disabled:shadow-none"
+          >
+            <ArrowUp className="size-5" />
+          </motion.button>
+        </div>
+        <p className="mt-2 text-center text-xs text-muted">
+          Munshi asks before it moves money or sends anything.
+        </p>
       </form>
     </>
-  );
-}
-
-function MicIcon() {
-  return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
-      <rect x="9" y="3" width="6" height="11" rx="3" />
-      <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
-    </svg>
-  );
-}
-
-function StopIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-      <rect x="5" y="5" width="14" height="14" rx="2" />
-    </svg>
   );
 }
 

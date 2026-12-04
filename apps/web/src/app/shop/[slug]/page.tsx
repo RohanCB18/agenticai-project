@@ -29,7 +29,7 @@ async function Store({ params }: { params: PageProps<"/shop/[slug]">["params"] }
 function Closed() {
   return (
     <main className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center gap-3 px-4 py-20 text-center">
-      <p className="text-5xl" aria-hidden>
+      <p className="grid size-20 place-items-center rounded-3xl bg-accent-soft text-5xl" aria-hidden>
         🛒
       </p>
       <h1 className="font-display text-2xl font-semibold">This shop isn&apos;t taking online orders right now</h1>

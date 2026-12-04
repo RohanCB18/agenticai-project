@@ -33,7 +33,7 @@ export function ReplyFooterView({ footer }: { footer: ReplyFooter }) {
   return (
     <>
       {footer.receipts.length > 0 && (
-        <div role="group" aria-label="Saved" className="flex max-w-sm flex-col gap-0.5 rounded-lg border border-dashed border-line px-4 py-2 text-sm">
+        <div role="group" aria-label="Saved" className="flex max-w-sm flex-col gap-0.5 rounded-2xl border border-success/25 bg-success-soft/60 px-4 py-2.5 text-sm">
           {footer.receipts.map((line, i) => (
             <p key={i}>{line}</p>
           ))}
@@ -42,7 +42,7 @@ export function ReplyFooterView({ footer }: { footer: ReplyFooter }) {
       {footer.notice && (
         <p
           role="status"
-          className={`max-w-[85%] rounded-md px-3 py-2 text-sm ${footer.notice === NOT_RECORDED ? "border border-line text-muted" : "bg-danger-soft text-danger"}`}
+          className={`max-w-[85%] rounded-xl px-3.5 py-2.5 text-sm ${footer.notice === NOT_RECORDED ? "border border-line text-muted" : "bg-danger-soft text-danger"}`}
         >
           {footer.notice}
         </p>

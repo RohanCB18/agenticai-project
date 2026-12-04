@@ -1,13 +1,15 @@
-import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { FileCheck2, Package } from "lucide-react";
+import { Badge, Card, CardHeader, EmptyState, Loading, PageHeader } from "@/components/ui/kit";
+import { NumberTicker, Stagger, StaggerItem } from "@/components/ui/motion";
 import { getCurrentMerchant } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 
 export default function ProductsPage() {
   return (
-    <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-8 px-4 py-10">
-      <Suspense fallback={<p className="text-muted">Opening your products…</p>}>
+    <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-8 px-4 py-8 sm:px-8 sm:py-10">
+      <Suspense fallback={<Loading>Opening your products…</Loading>}>
         <Products />
       </Suspense>
     </main>
@@ -22,51 +24,74 @@ async function Products() {
   const { data: products } = await supabase.from("products").select("id, name, unit, stock_qty, hsn, gst_rate, gst_citation").order("name");
   const rows = products ?? [];
   const tagged = rows.filter((p) => p.hsn && p.gst_rate !== null).length;
+  const share = rows.length ? Math.round((tagged / rows.length) * 100) : 0;
 
   return (
     <>
-      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-line pb-6">
-        <div>
-          <p className="text-sm uppercase tracking-wider text-muted">Products and GST</p>
-          <h1 className="font-display text-3xl font-semibold">{merchant.shopName}</h1>
-        </div>
-        <Link href="/dashboard" className="text-sm text-muted underline-offset-4 hover:underline">
-          Back to khata
-        </Link>
-      </header>
+      <PageHeader
+        eyebrow="Products and GST"
+        title={merchant.shopName}
+        description={
+          <>
+            Tags come from supplier bills you approve, or ask Munshi: &ldquo;Maggi ka HSN laga do&rdquo;. Every rate is copied from the official notification shown, never typed in.
+          </>
+        }
+      />
 
-      <section className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="font-display text-xl font-semibold">HSN codes and GST rates</h2>
-          <p className="text-sm text-muted">
-            {tagged} of {rows.length} tagged
+      <Card className="animate-rise p-5 [animation-delay:80ms]">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <span className="grid size-10 place-items-center rounded-xl bg-success-soft text-success">
+              <FileCheck2 className="size-5" />
+            </span>
+            <div>
+              <p className="font-display text-2xl font-semibold tabular-nums">
+                <NumberTicker value={tagged} /> <span className="text-base font-normal text-muted">of {rows.length} tagged</span>
+              </p>
+              <p className="text-sm text-muted">HSN codes and GST rates</p>
+            </div>
+          </div>
+          <p className="font-display text-3xl font-semibold text-success tabular-nums">
+            <NumberTicker value={share} />%
           </p>
         </div>
-        <p className="text-sm text-muted">
-          Tags come from supplier bills you approve, or ask Munshi: &ldquo;Maggi ka HSN laga do&rdquo;. Every rate is copied from the official notification shown, never
-          typed in.
-        </p>
+        <div className="mt-4 h-2 overflow-hidden rounded-full bg-line/70">
+          <div className="h-full origin-left animate-grow rounded-full bg-success [animation-delay:250ms]" style={{ width: `${share}%` }} />
+        </div>
+      </Card>
+
+      <Card className="animate-rise [animation-delay:160ms]">
+        <CardHeader icon={<Package />} title="Your products" description="Stock, HSN code and GST rate" />
         {rows.length > 0 ? (
-          <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
+          <Stagger as="ul" className="divide-y divide-line border-t border-line">
             {rows.map((p) => (
-              <li key={p.id} className="flex flex-wrap items-start justify-between gap-x-6 gap-y-1 px-5 py-3">
+              <StaggerItem as="li" key={p.id} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-5 py-3.5 transition-colors hover:bg-accent-soft/30">
                 <div className="min-w-0">
                   <p className="font-medium">{p.name}</p>
                   <p className="text-sm text-muted">
-                    {Number(p.stock_qty)} {p.unit}
+                    {Number(p.stock_qty)} {p.unit} in stock
                     {p.gst_citation ? ` · ${p.gst_citation}` : ""}
                   </p>
                 </div>
-                <p className="shrink-0 font-mono text-sm tabular-nums">
-                  {p.hsn ? `HSN ${p.hsn} · ${p.gst_rate === null ? "rate to choose" : `${Number(p.gst_rate)}% GST`}` : <span className="text-muted">Not tagged</span>}
-                </p>
-              </li>
+                {p.hsn ? (
+                  <span className="flex shrink-0 items-center gap-2">
+                    <span className="rounded-lg bg-paper px-2 py-1 font-mono text-xs ring-1 ring-line">HSN {p.hsn}</span>
+                    {p.gst_rate === null ? <Badge tone="warn">Rate to choose</Badge> : <Badge tone="success">{Number(p.gst_rate)}% GST</Badge>}
+                  </span>
+                ) : (
+                  <Badge>Not tagged</Badge>
+                )}
+              </StaggerItem>
             ))}
-          </ul>
+          </Stagger>
         ) : (
-          <p className="text-muted">No products yet. Tell Munshi “Maggi naya product hai, 20 packet aaye”, or send a photo of a supplier bill on Telegram.</p>
+          <div className="px-5 pb-5">
+            <EmptyState icon={<Package />} title="No products yet">
+              Tell Munshi &ldquo;Maggi naya product hai, 20 packet aaye&rdquo;, or send a photo of a supplier bill on Telegram.
+            </EmptyState>
+          </div>
         )}
-      </section>
+      </Card>
     </>
   );
 }

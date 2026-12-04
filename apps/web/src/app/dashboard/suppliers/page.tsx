@@ -1,7 +1,9 @@
-import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { ArrowUpRight, Banknote, Truck } from "lucide-react";
 import { formatINR } from "@munshi/db";
+import { Badge, Card, CardHeader, EmptyState, Loading, PageHeader, button } from "@/components/ui/kit";
+import { Stagger, StaggerItem } from "@/components/ui/motion";
 import { getCurrentMerchant } from "@/lib/auth";
 import { payoutsConfigured } from "@/lib/cashfree-payouts";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -12,8 +14,8 @@ import { PayoutAccountForm } from "./payout-account-form";
 
 export default function SuppliersPage() {
   return (
-    <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-8 px-4 py-10">
-      <Suspense fallback={<p className="text-muted">Opening your suppliers…</p>}>
+    <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-8 px-4 py-8 sm:px-8 sm:py-10">
+      <Suspense fallback={<Loading>Opening your suppliers…</Loading>}>
         <Suppliers />
       </Suspense>
     </main>
@@ -23,6 +25,7 @@ export default function SuppliersPage() {
 const STATUS_LABEL: Record<string, string> = { pending: "Waiting for you to pay", success: "Paid", failed: "Not paid", reversed: "Returned" };
 /** A Payouts transfer that is pending is already on its way from the balance: nothing for the owner to do. */
 const statusLabel = (status: string, provider: string | null) => (status === "pending" && provider === "payouts" ? "On its way" : (STATUS_LABEL[status] ?? status));
+const statusTone = (status: string) => (status === "success" ? "success" : status === "pending" ? "warn" : "danger") as "success" | "warn" | "danger";
 
 async function Suppliers() {
   await connection();
@@ -49,84 +52,88 @@ async function Suppliers() {
 
   return (
     <>
-      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-line pb-6">
-        <div>
-          <p className="text-sm uppercase tracking-wider text-muted">Suppliers</p>
-          <h1 className="font-display text-3xl font-semibold">{merchant.shopName}</h1>
-        </div>
-        <Link href="/dashboard" className="text-sm text-muted underline-offset-4 hover:underline">
-          Back to khata
-        </Link>
-      </header>
+      <PageHeader eyebrow="Suppliers" title={merchant.shopName} description="Who Munshi can pay, and what it has paid. Every payment waits for your OK." />
 
-      <section className="flex flex-col gap-3">
-        <h2 className="font-display text-xl font-semibold">Who Munshi can pay</h2>
+      <Card className="animate-rise [animation-delay:80ms]">
+        <CardHeader icon={<Truck />} title="Who Munshi can pay" description="Only accounts you add here" />
         {suppliers && suppliers.length > 0 ? (
-          <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
+          <Stagger as="ul" className="divide-y divide-line border-t border-line">
             {suppliers.map((s) => {
               const account = s.cashfree_beneficiary_id || s.cashfree_vendor_id || (s.beneficiary_verified && s.payout_vpa) ? maskedAccount(s) : null;
               // Payouts pays from the balance; Easy Split is the page the owner pays when that can't.
               const ways = [balance && (s.cashfree_beneficiary_id || s.payout_vpa) ? "from balance" : null, s.cashfree_vendor_id ? "payment page" : null].filter(Boolean).join(" or ");
               return (
-                <li key={s.id} className="flex flex-wrap items-center justify-between gap-4 px-5 py-3">
-                  <div>
-                    <p className="font-medium">{s.name}</p>
-                    <p className="text-sm text-muted">
-                      {account
-                        ? `${account}${s.payout_ifsc ? ` · ${s.payout_ifsc}` : ""} · pays ${ways || "after Cashfree checks it"}`
-                        : "No payout account"}
-                    </p>
+                <StaggerItem as="li" key={s.id} className="flex flex-wrap items-center justify-between gap-4 px-5 py-3.5 transition-colors hover:bg-accent-soft/30">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span className="grid size-9 shrink-0 place-items-center rounded-full bg-accent-soft font-semibold text-accent">{[...s.name][0]?.toUpperCase()}</span>
+                    <div className="min-w-0">
+                      <p className="font-medium">{s.name}</p>
+                      <p className="text-sm text-muted">
+                        {account ? `${account}${s.payout_ifsc ? ` · ${s.payout_ifsc}` : ""} · pays ${ways || "after Cashfree checks it"}` : "No payout account"}
+                      </p>
+                    </div>
                   </div>
                   {s.beneficiary_verified ? (
-                    <form action={stopPayouts}>
-                      <input type="hidden" name="supplierId" value={s.id} />
-                      <button className="text-sm text-muted underline-offset-4 hover:underline">Stop payments</button>
-                    </form>
+                    <div className="flex items-center gap-2">
+                      <Badge tone="success" dot>
+                        Payments on
+                      </Badge>
+                      <form action={stopPayouts}>
+                        <input type="hidden" name="supplierId" value={s.id} />
+                        <button className={button({ variant: "ghost", size: "sm" })}>Stop payments</button>
+                      </form>
+                    </div>
                   ) : (
-                    <span className="text-sm text-muted">Payments off</span>
+                    <Badge>Payments off</Badge>
                   )}
-                </li>
+                </StaggerItem>
               );
             })}
-          </ul>
+          </Stagger>
         ) : (
-          <p className="text-muted">No suppliers yet. Add one below to pay them from chat, like &ldquo;Sharma Traders ko payment kar do&rdquo;.</p>
+          <div className="px-5 pb-5">
+            <EmptyState icon={<Truck />} title="No suppliers yet">
+              Add one below to pay them from chat, like &ldquo;Sharma Traders ko payment kar do&rdquo;.
+            </EmptyState>
+          </div>
         )}
-      </section>
-
-      <PayoutAccountForm />
+      </Card>
 
       {payouts && payouts.length > 0 && (
-        <section className="flex flex-col gap-3">
-          <h2 className="font-display text-xl font-semibold">Recent payments to suppliers</h2>
-          <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
+        <Card className="animate-rise [animation-delay:160ms]">
+          <CardHeader icon={<Banknote />} title="Recent payments to suppliers" description="The last 10, newest first" />
+          <Stagger as="ul" className="divide-y divide-line border-t border-line">
             {payouts.map((p) => {
               const supplier = (p.suppliers as unknown as { name: string } | null)?.name ?? "Supplier";
               return (
-                <li key={p.id} className="flex flex-wrap items-center justify-between gap-4 px-5 py-3">
+                <StaggerItem as="li" key={p.id} className="flex flex-wrap items-center justify-between gap-4 px-5 py-3.5 transition-colors hover:bg-accent-soft/30">
                   <div>
-                    <p>{supplier}</p>
+                    <p className="font-medium">{supplier}</p>
                     <p className="text-sm text-muted">
                       {new Date(p.created_at).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" })}
                       {p.utr ? ` · UTR ${p.utr}` : ""}
                       {p.status === "failed" && p.status_description ? ` · ${p.status_description}` : ""}
                     </p>
                   </div>
-                  <div className="text-right">
-                    <p className="font-mono tabular-nums">{formatINR(Number(p.amount_paise))}</p>
-                    <p className={`text-sm ${p.status === "failed" || p.status === "reversed" ? "text-danger" : "text-muted"}`}>{statusLabel(p.status, p.provider)}</p>
+                  <div className="flex flex-col items-end gap-1">
+                    <p className="font-mono font-medium tabular-nums">{formatINR(Number(p.amount_paise))}</p>
+                    <Badge tone={statusTone(p.status)}>{statusLabel(p.status, p.provider)}</Badge>
                     {p.status === "pending" && p.payment_url && (
-                      <a href={p.payment_url} target="_blank" rel="noreferrer" className="text-sm text-accent underline-offset-4 hover:underline">
-                        Pay now
+                      <a href={p.payment_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm font-medium text-accent underline-offset-4 hover:underline">
+                        Pay now <ArrowUpRight className="size-3.5" />
                       </a>
                     )}
                   </div>
-                </li>
+                </StaggerItem>
               );
             })}
-          </ul>
-        </section>
+          </Stagger>
+        </Card>
       )}
+
+      <div className="animate-rise [animation-delay:240ms]">
+        <PayoutAccountForm />
+      </div>
     </>
   );
 }

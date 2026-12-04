@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { getCurrentMerchant } from "@/lib/auth";
@@ -8,15 +7,16 @@ import { Chat } from "./chat";
 
 export default function ChatPage() {
   return (
-    <main className="mx-auto flex h-dvh w-full max-w-2xl flex-col px-4">
-      <header className="flex items-center justify-between gap-4 border-b border-line py-4">
+    <main className="mx-auto flex h-[calc(100dvh-3.5rem)] w-full max-w-3xl flex-col px-4 sm:px-6 md:h-dvh">
+      <header className="flex items-center gap-3 border-b border-line py-4">
+        <span className="relative grid size-10 shrink-0 place-items-center rounded-2xl text-white shadow-glow [background-image:linear-gradient(135deg,var(--accent),var(--accent-2))]">
+          <span className="font-display text-lg font-semibold">म</span>
+          <span className="absolute -right-0.5 -bottom-0.5 size-3 rounded-full border-2 border-paper bg-success" />
+        </span>
         <div>
-          <p className="font-display text-xl font-semibold">Munshi</p>
+          <p className="font-display text-lg leading-tight font-semibold">Munshi</p>
           <p className="text-sm text-muted">Say it the way you&apos;d tell your helper.</p>
         </div>
-        <Link href="/dashboard" className="text-sm text-muted underline-offset-4 hover:underline">
-          Khata
-        </Link>
       </header>
       <Suspense fallback={<p className="flex-1 py-6 text-muted">Opening your chat…</p>}>
         <SavedChat />

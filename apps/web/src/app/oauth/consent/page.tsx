@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { Check, Link2, ShieldAlert } from "lucide-react";
+import { Alert, Card, Logo, button } from "@/components/ui/kit";
 import { getCurrentMerchant } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { decide } from "./actions";
@@ -10,10 +12,12 @@ import { decide } from "./actions";
 
 export default function ConsentPage({ searchParams }: PageProps<"/oauth/consent">) {
   return (
-    <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-6 px-4 py-16">
-      <Suspense fallback={<p className="text-muted">Checking the request…</p>}>
-        <Consent searchParams={searchParams} />
-      </Suspense>
+    <main className="flex flex-1 items-center justify-center bg-ledger px-4 py-16">
+      <div className="flex w-full max-w-md animate-rise flex-col gap-6">
+        <Suspense fallback={<p className="text-muted">Checking the request…</p>}>
+          <Consent searchParams={searchParams} />
+        </Suspense>
+      </div>
     </main>
   );
 }
@@ -39,32 +43,46 @@ async function Consent({ searchParams }: { searchParams: PageProps<"/oauth/conse
   const app = data.client.name || "An app";
   return (
     <>
-      <div className="flex flex-col gap-2">
-        <p className="text-sm uppercase tracking-wider text-muted">Connect to Munshi</p>
-        <h1 className="font-display text-2xl font-semibold">
+      <div className="flex items-center justify-center gap-3">
+        <span className="grid size-12 place-items-center rounded-2xl border border-line bg-surface font-display text-lg font-semibold shadow-card">{[...app][0]?.toUpperCase()}</span>
+        <span className="flex items-center gap-1 text-muted">
+          <span className="size-1 rounded-full bg-current" />
+          <Link2 className="size-4" />
+          <span className="size-1 rounded-full bg-current" />
+        </span>
+        <Logo className="size-12 rounded-2xl" />
+      </div>
+      <div className="flex flex-col gap-2 text-center">
+        <p className="text-xs font-semibold tracking-[0.14em] text-accent uppercase">Connect to Munshi</p>
+        <h1 className="font-display text-2xl font-semibold tracking-tight text-balance">
           {app} wants to use the khata of {merchant.shopName}
         </h1>
-        {data.client.uri ? <p className="text-sm text-muted break-all">{data.client.uri}</p> : null}
+        {data.client.uri ? <p className="text-sm break-all text-muted">{data.client.uri}</p> : null}
       </div>
-      <div className="rounded-lg border border-line bg-surface p-5">
+      <Card className="p-5">
         <p className="mb-3 text-sm text-muted">If you allow it, {app} can:</p>
-        <ul className="flex list-disc flex-col gap-2 pl-5">
+        <ul className="flex flex-col gap-2.5">
           {CAN_DO.map((line) => (
-            <li key={line}>{line}</li>
+            <li key={line} className="flex items-start gap-2.5">
+              <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-success-soft text-success">
+                <Check className="size-3" />
+              </span>
+              {line}
+            </li>
           ))}
         </ul>
-        <p className="mt-4 text-sm text-muted">
+        <p className="mt-4 border-t border-line pt-3 text-sm text-muted">
           Signed in as {data.user.email}. You can disconnect it any time from {app}.
         </p>
-      </div>
-      {failed ? <p className="text-sm text-red-600">That didn&apos;t go through. Please try again.</p> : null}
+      </Card>
+      {failed ? <Alert>That didn&apos;t go through. Please try again.</Alert> : null}
       <form action={decide} className="flex gap-3">
         <input type="hidden" name="authorization_id" value={data.authorization_id} />
-        <button name="decision" value="allow" className="flex-1 rounded-md bg-accent px-4 py-2 font-medium text-on-accent">
-          Allow
-        </button>
-        <button name="decision" value="deny" className="flex-1 rounded-md border border-line px-4 py-2 font-medium">
+        <button name="decision" value="deny" className={button({ variant: "secondary", size: "lg", className: "flex-1 rounded-xl" })}>
           Don&apos;t allow
+        </button>
+        <button name="decision" value="allow" className={button({ size: "lg", className: "flex-1 rounded-xl" })}>
+          Allow
         </button>
       </form>
     </>
@@ -73,9 +91,12 @@ async function Consent({ searchParams }: { searchParams: PageProps<"/oauth/conse
 
 function Problem({ text }: { text: string }) {
   return (
-    <div className="flex flex-col gap-2">
+    <Card className="flex flex-col items-center gap-3 p-8 text-center">
+      <span className="grid size-12 place-items-center rounded-2xl bg-danger-soft text-danger">
+        <ShieldAlert className="size-6" />
+      </span>
       <h1 className="font-display text-2xl font-semibold">Can&apos;t connect</h1>
       <p className="text-muted">{text}</p>
-    </div>
+    </Card>
   );
 }

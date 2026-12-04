@@ -1,0 +1,9 @@
+<!-- Munshi's sign-in email: the 6-digit code to type, and a link for the same browser.
+     For the live project, paste this into Supabase → Authentication → Emails → Magic link. -->
+<div style="font-family: system-ui, -apple-system, Segoe UI, sans-serif; max-width: 420px; margin: 0 auto; padding: 24px; color: #14121f">
+  <h2 style="margin: 0 0 8px">Your Munshi sign-in code</h2>
+  <p style="margin: 0 0 16px; color: #5b5870">Type this code on the Munshi sign-in page. It works once, for one hour.</p>
+  <p style="font-size: 32px; font-weight: 700; letter-spacing: 8px; margin: 0 0 24px; font-family: ui-monospace, monospace">{{ .Token }}</p>
+  <p style="margin: 0 0 16px"><a href="{{ .ConfirmationURL }}" style="color: #6b5fca">Or tap here to sign in</a> (on this same phone or computer).</p>
+  <p style="margin: 0; font-size: 12px; color: #8a879a">Didn't ask for this? Ignore this email: nobody can sign in without the code.</p>
+</div>
