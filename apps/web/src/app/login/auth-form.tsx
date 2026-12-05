@@ -18,7 +18,7 @@ const LANGUAGES = [
 
 const MODES = [
   { id: "signin", label: "Password" },
-  { id: "code", label: "Email code" },
+  { id: "code", label: "Email link" },
   { id: "signup", label: "New shop" },
 ] as const;
 type Mode = (typeof MODES)[number]["id"];
@@ -162,11 +162,17 @@ function PasswordForm({ mode, next, onSwitch }: { mode: "signin" | "signup"; nex
   );
 }
 
-/** Step one: email me a code. Step two: type the code. A new email gets a new account. */
+/**
+ * Step one: email me a sign-in link. Step two: tap it. The link is what the email always has;
+ * a 6-digit code only appears once the email template is changed (that needs our own SMTP), so
+ * typing a code stays tucked away. A new email gets a new account.
+ */
 function CodeForm({ next }: { next?: string }) {
   const [sent, sendAction, sending] = useActionState<AuthState, FormData>(sendEmailCode, {});
   const [verified, verifyAction, verifying] = useActionState<AuthState, FormData>(verifyEmailCode, {});
   const [editing, setEditing] = useState(false);
+  // Open straight away if a typed code was wrong, so the owner sees why.
+  const [typing, setTyping] = useState(false);
   const sentTo = sent.codeSentTo;
 
   if (!sentTo || editing) {
@@ -180,7 +186,7 @@ function CodeForm({ next }: { next?: string }) {
         <ErrorLine error={sent.error} />
         <button type="submit" disabled={sending} className={button({ size: "lg", className: "mt-1 w-full rounded-xl" })}>
           <Mail className="size-4" />
-          {sending ? "Sending…" : "Email me a code"}
+          {sending ? "Sending…" : "Email me a sign-in link"}
         </button>
         <p className="text-center text-xs text-muted">No password needed. A new email gets a new shop account.</p>
       </form>
@@ -189,32 +195,51 @@ function CodeForm({ next }: { next?: string }) {
 
   return (
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col gap-4">
-      <p className="rounded-xl bg-accent-soft px-3.5 py-2.5 text-sm text-ink">
-        We sent a code to <span className="font-semibold">{sentTo}</span>. You can also tap the link in that email.
-      </p>
-      <form action={verifyAction} className="flex flex-col gap-4">
-        <input type="hidden" name="next" value={next ?? ""} />
-        <input type="hidden" name="email" value={sentTo} />
-        <label className={label}>
-          Code from the email
-          <input
-            name="code"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            pattern="\d{6,10}"
-            maxLength={10}
-            required
-            autoFocus
-            className={cn(field, "text-center font-mono text-2xl tracking-[0.5em]")}
-            placeholder="••••••"
-          />
-        </label>
-        <ErrorLine error={verified.error} />
-        <button type="submit" disabled={verifying} className={button({ size: "lg", className: "mt-1 w-full rounded-xl" })}>
-          {verifying ? "Checking…" : "Verify and sign in"}
+      <div className="flex gap-3 rounded-xl bg-accent-soft px-4 py-3.5 text-sm text-ink">
+        <Mail className="mt-0.5 size-5 shrink-0 text-accent" />
+        <div className="flex flex-col gap-1">
+          <p>
+            Check <span className="font-semibold">{sentTo}</span> and tap <span className="font-semibold">Log In</span> in the email from Munshi.
+          </p>
+          <p className="text-muted">Open it on this same phone or computer, in this browser. Not there? Look in Spam.</p>
+        </div>
+      </div>
+
+      {typing || verified.error ? (
+        <motion.form
+          action={verifyAction}
+          initial={{ opacity: 0, height: 0 }}
+          animate={{ opacity: 1, height: "auto" }}
+          className="flex flex-col gap-4 overflow-hidden"
+        >
+          <input type="hidden" name="next" value={next ?? ""} />
+          <input type="hidden" name="email" value={sentTo} />
+          <label className={label}>
+            Code from the email
+            <input
+              name="code"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              pattern="\d{6,10}"
+              maxLength={10}
+              required
+              autoFocus
+              className={cn(field, "text-center font-mono text-2xl tracking-[0.5em]")}
+              placeholder="••••••"
+            />
+          </label>
+          <ErrorLine error={verified.error} />
+          <button type="submit" disabled={verifying} className={button({ size: "lg", className: "w-full rounded-xl" })}>
+            {verifying ? "Checking…" : "Verify and sign in"}
+          </button>
+        </motion.form>
+      ) : (
+        <button type="button" onClick={() => setTyping(true)} className="text-sm text-muted underline-offset-4 hover:text-ink hover:underline">
+          Email shows a 6-digit code instead? Type it here
         </button>
-      </form>
-      <div className="flex justify-between text-sm">
+      )}
+
+      <div className="flex justify-between border-t border-line pt-4 text-sm">
         <button type="button" onClick={() => setEditing(true)} className="text-muted underline-offset-4 hover:text-ink hover:underline">
           Use a different email
         </button>
@@ -222,7 +247,7 @@ function CodeForm({ next }: { next?: string }) {
           <input type="hidden" name="next" value={next ?? ""} />
           <input type="hidden" name="email" value={sentTo} />
           <button type="submit" disabled={sending} className="text-accent underline-offset-4 hover:underline">
-            {sending ? "Sending…" : "Send a new code"}
+            {sending ? "Sending…" : "Send it again"}
           </button>
         </form>
       </div>

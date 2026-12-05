@@ -19,7 +19,7 @@ export default function SettingsPage() {
   );
 }
 
-const PROVIDER_LABEL: Record<string, string> = { email: "Email (password or code)", google: "Google", github: "GitHub" };
+const PROVIDER_LABEL: Record<string, string> = { email: "Email (password or link)", google: "Google", github: "GitHub" };
 const date = (iso: string) => new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" }).format(new Date(iso));
 
 type TokenRow = { id: string; name: string; hint: string; scopes: string[]; created_at: string; expires_at: string | null; last_used_at: string | null; revoked_at: string | null };
@@ -61,7 +61,7 @@ async function Settings() {
           ))}
         </ul>
         <p className="border-t border-line px-5 py-3 text-sm text-muted">
-          Google or GitHub with the same email as this account opens this same shop. An emailed code works for any account: choose “Email code” when signing in.
+          Google or GitHub with the same email as this account opens this same shop. Or skip the password: choose “Email link” when signing in, and Munshi emails you a link that signs you in.
         </p>
       </Card>
 
