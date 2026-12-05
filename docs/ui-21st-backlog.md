@@ -1,0 +1,36 @@
+# 21st.dev daily components: backlog
+
+The free 21st.dev plan allows 2 component downloads a day (searching is free). Each day the
+scheduled job takes the next two unchecked rows, downloads them with `get_component`, adapts them
+to Munshi (the tokens in `apps/web/src/app/globals.css`, the kit in `src/components/ui/kit.tsx`,
+real data, no new heavy dependencies), checks them, and commits to the `ui/21st-daily` branch.
+Nothing goes to `main` or the live site until the owner says so.
+
+Ids are 21st.dev component ids (search results, 2026-12-05). Prefer components that need only
+`motion` and `lucide-react`, which Munshi already has.
+
+| Day | Page | Component (21st id) | What it becomes in Munshi | Status |
+|---|---|---|---|---|
+| 1 | Dashboard | KPI Stat Card (47840) | Udhaar out, collected and sales tiles with count-up, change badge, 7/30-day sparkline | done (5 Dec) |
+| 1 | Dashboard | Timeline (35051) | "What Munshi did": the agent's actions from audit_log, grouped by day | done (5 Dec) |
+| 2 | Online store | Product Card (46375) | Storefront product tiles: price, stock left, add to cart | todo |
+| 2 | Order page | Order Tracking (48095) | Animated placed → paid → packed → out → delivered tracker | todo |
+| 3 | Counter | Interactive Checkout (109) | The till's bill panel with animated totals | todo |
+| 3 | Counter | Receipt Checkout (49034) | The "paid" screen as a printed receipt | todo |
+| 4 | Products & GST | Sortable Table (23561) | Stock table whose rows animate when sorted | todo |
+| 4 | Everywhere | Empty State (27575) | Shared animated empty state in the kit | todo |
+| 5 | Landing | Bento Grid (47373) | "What Munshi does" bento of features | todo |
+| 5 | Landing | Testimonials Marquee (31653) | Shop-owner quotes scrolling in two rows | todo |
+| 6 | Welcome | Onboarding Stepper (47854) | Welcome page as a 3-step setup (shop, language, first customer) | todo |
+| 6 | Chat | Chat Messages (20129) | Message bubbles and typing indicator | todo |
+| 7 | Suppliers | Bento Card Payment (46789) | Supplier payment lifecycle card with stepper and status chips | todo |
+| 7 | Settings | Animated Tabs (24930) | Settings split into tabs (Sign-in, API tokens, Shop) | todo |
+
+Stop when this table is done, or earlier if the pages look finished: the job deletes itself.
+
+## Notes for later days
+
+- `next.config.ts` runs every `.css` file through Tailwind as plain CSS, so CSS modules (`*.module.css`) lose their
+  class names. When a 21st component ships a CSS module, rename it to a plain `.css` file with a prefix (see
+  `components/ui/timeline.css`, `tl-*`) and map the names in the component.
+- Prettier is not used in this repo; don't run it on existing files.
