@@ -706,9 +706,14 @@ describe("paymentLinkApproval", () => {
     expect(await paymentLinkApproval(store, { customerName: "Ramesh", amount: 200 })).toEqual({ type: "user-approval", reason: "₹200" });
   });
 
-  it("still asks, with nothing to show, when the tool will refuse", async () => {
-    expect(await paymentLinkApproval(store, { customerName: "Spaceship" })).toEqual({ type: "user-approval" });
-    expect(await paymentLinkApproval(store, { customerName: "Fatima" })).toEqual({ type: "user-approval" }); // owes nothing
+  it("asks for no approval when no link can be made, so the tool says what's missing first", async () => {
+    // Live, the owner approved "₹200 to Suresh" and only then heard Suresh had no number saved.
+    expect(await paymentLinkApproval(store, { customerName: "Spaceship" })).toBe("not-applicable"); // no such customer
+    expect(await paymentLinkApproval(store, { customerName: "Fatima" })).toBe("not-applicable"); // owes nothing, no phone
+    await tools.recordCredit.execute!({ customerName: "Ramesh Kumar", amount: 300 }, ctx);
+    expect(await paymentLinkApproval(store, { customerName: "Ramesh Kumar" })).toBe("not-applicable"); // owes, but no phone
+    const out = await tools.sendPaymentLink.execute!({ customerName: "Ramesh Kumar" }, ctx);
+    expect(out).toMatchObject({ status: "missing_phone" });
   });
 });
 

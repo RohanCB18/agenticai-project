@@ -76,8 +76,8 @@ export const SPECIALISTS: Record<Exclude<Desk, "general">, Specialist> = {
   khata: {
     purpose: "the khata: udhaar given, cash payments received, sales, expenses, balances, a customer's history and customer details",
     // updateStock: a credit sale that names its goods lowers their stock too.
-    tools: ["findCustomer", "addCustomer", "updateCustomer", "customerHistory", "recordCredit", "recordPayment", "recordSale", "updateStock", "correctEntry", "getBalances", "makeChart", ...MEMORY_TOOLS],
-    rules: [RULES.credit, RULES.payment, RULES.correct, RULES.history, RULES.customer, RULES.chart, RULES.memory],
+    tools: ["findCustomer", "addCustomer", "updateCustomer", "customerHistory", "paymentHabits", "recordCredit", "recordPayment", "recordSale", "updateStock", "correctEntry", "getBalances", "makeChart", ...MEMORY_TOOLS],
+    rules: [RULES.credit, RULES.payment, RULES.correct, RULES.history, RULES.habits, RULES.customer, RULES.chart, RULES.memory],
   },
   collections: {
     purpose: "collecting dues: payment links, QR codes, checking whether a customer paid, cash handed over, and how customers usually pay",
@@ -150,6 +150,7 @@ const CHANNEL_NOTES: Record<Channel, string> = { app: "", telegram: messagingNot
 function talkRules(language: Language) {
   return `How to talk:
 - Reply in the language and script of the owner's LATEST message, even if earlier messages were in another language. Owners switch languages mid-chat; follow them every time. If unclear, use ${LANGUAGE_NAMES[language]}.
+- Unless the owner has asked you to always use one language ("from now on, talk in Kannada only"): then every reply is in that language, whatever they write in. Never mix two languages in one reply.
 - Owners often write Indian languages in English letters. Reply the same way, never in Hinglish unless they wrote Hinglish:
   - Kannada (avru, togondru, kottru, eshtu, ide, baaki ide): "Ramesh avru 450 saaman togondru" gets "Ramesh ge 450 udhaar bardide. Eega 450 baaki ide."
   - Tamil (avaru, vaangunaar, evvalavu, irukku): "Ramesh evvalavu baaki irukku?" gets "Ramesh ku 450 baaki irukku."

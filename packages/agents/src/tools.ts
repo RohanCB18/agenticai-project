@@ -87,14 +87,18 @@ async function amountDue(store: KhataStore, customer: Customer, amount?: number)
 
 /**
  * What the owner is asked to approve for a payment link: the amount it will ask for, worked out
- * here, because the model often leaves it out ("their full balance" told the owner nothing). With
- * no amount to show (an unknown customer, nothing due), the tool will say so after the button.
+ * here, because the model often leaves it out ("their full balance" told the owner nothing).
+ *
+ * When no link can be made (an unknown or ambiguous customer, no phone number, nothing due),
+ * there is nothing to approve: the tool runs at once and asks the owner what's missing. Live,
+ * the owner approved "₹200 to Suresh" and only then heard Suresh had no number saved. Skipping
+ * the button is safe because in those cases the tool creates no link and moves no money.
  */
 export async function paymentLinkApproval(store: KhataStore, input: { customerName: string; amount?: number }) {
   const r = await resolveCustomer(store, input.customerName);
-  if (!r.ok) return { type: "user-approval" as const };
+  if (!r.ok || !r.customer.phone) return "not-applicable" as const;
   const due = await amountDue(store, r.customer, input.amount);
-  if (!due.ok) return { type: "user-approval" as const };
+  if (!due.ok) return "not-applicable" as const;
   return { type: "user-approval" as const, reason: `${formatINR(due.amountPaise)}${input.amount ? "" : " (full balance)"}` };
 }
 

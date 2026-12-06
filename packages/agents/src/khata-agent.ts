@@ -51,6 +51,15 @@ export function replyLanguageRule(detected: DetectedLanguage): string | null {
     : `The owner's latest message is in ${name}, in ${script}. Reply only in ${name} written in ${script}, names included, never in English letters, even though the tools answer in English.`;
 }
 
+/**
+ * Follows the language rule. Live, "from now on, talk in Kannada only" was saved as a shop
+ * preference, but the next Hinglish message was still answered in Hinglish, with one Kannada
+ * word ("naale") mixed in: the per-message rule, read last, fought the preference. A standing
+ * choice of language is the owner's, so it wins.
+ */
+export const STANDING_LANGUAGE_RULE =
+  "Exception: if the owner has asked you to always reply in one language (it is among what the owner asked you to remember), reply only in that language, every time, whatever language this message is in. Never mix two languages in one reply.";
+
 /** Read on every step: earlier replies in the chat quote figures that may have changed since. */
 export const FRESH_FIGURES_RULE =
   "Balances, payments and stock may have changed since earlier messages (bills, payments, other devices). Never repeat a figure from earlier in the chat: call the tool again in this turn before stating any balance or stock.";
@@ -159,7 +168,8 @@ export function createKhataAgent({ model, store, shopName, language, approvalSec
     languageRule ??= (async () => {
       const text = latestOwnerText(messages);
       const detected = text && detectLanguage ? await detectLanguage(text).catch(() => null) : null;
-      return detected ? replyLanguageRule(detected) : null;
+      const rule = detected ? replyLanguageRule(detected) : null;
+      return rule ? `${rule} ${STANDING_LANGUAGE_RULE}` : STANDING_LANGUAGE_RULE;
     })();
     return languageRule;
   };

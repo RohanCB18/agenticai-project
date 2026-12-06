@@ -9,6 +9,7 @@ import {
   plainYesNo,
   closePendingApprovals,
   completedActions,
+  detectLanguage,
   NOTHING_SAVED,
   replyFooter,
   UNBACKED_CLAIM_NOTE,
@@ -367,10 +368,13 @@ async function speakReply(sender: ChannelSender, chatId: string, text: string, l
   if (!apiKey) return;
   try {
     await sender.showWorking?.(chatId, "voice");
+    // Speak in the reply's own language: with a standing "Kannada only", a Hindi voice note gets a
+    // Kannada reply, which the Hindi voice can't read.
+    const written = await detectLanguage({ apiKey, text }).catch(() => null);
     const mp3 = await synthesize({
       apiKey,
       text,
-      languageCode,
+      languageCode: written?.languageCode ?? languageCode,
       codec: "mp3",
       model: process.env.SARVAM_TTS_MODEL || undefined,
       speaker: process.env.SARVAM_TTS_SPEAKER || undefined,
