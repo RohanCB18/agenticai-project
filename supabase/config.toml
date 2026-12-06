@@ -247,6 +247,10 @@ otp_expiry = 3600
 
 # Uncomment to customize email template
 # The sign-in email carries the 6-digit code as well as the link.
+[auth.email.template.confirmation]
+subject = "Welcome to Munshi: your sign-in code"
+content_path = "./supabase/templates/confirmation.html"
+
 [auth.email.template.magic_link]
 subject = "Your Munshi sign-in code"
 content_path = "./supabase/templates/magic_link.html"
