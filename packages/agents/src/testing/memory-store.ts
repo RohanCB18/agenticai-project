@@ -185,6 +185,30 @@ export class MemoryStore implements KhataStore {
       .map((p) => ({ amountPaise: p.amountPaise, status: p.status, utr: p.utr, at: p.at ?? new Date().toISOString() }));
   }
 
+  /** Test hooks: when an order was placed and, once it came, when it was delivered. */
+  supplierOrderTimes = new Map<string, { orderedAt: string; deliveredAt?: string }>();
+
+  async recentSupplierOrders(limit: number) {
+    return this.supplierOrders
+      .slice()
+      .reverse()
+      .slice(0, limit)
+      .map((o) => {
+        const times = this.supplierOrderTimes.get(o.orderId);
+        return {
+          orderRef: o.orderId,
+          supplier: o.supplier,
+          quoteId: o.quoteId,
+          lines: o.lines,
+          totalPaise: o.totalPaise,
+          deliverySlot: o.deliverySlot,
+          status: (times?.deliveredAt ? "delivered" : "confirmed") as "delivered" | "confirmed",
+          orderedAt: times?.orderedAt ?? new Date().toISOString(),
+          deliveredAt: times?.deliveredAt ?? null,
+        };
+      });
+  }
+
   async unpaidSupplierOrders(supplierName: string) {
     const paying = new Set(this.payouts.filter((p) => p.status === "pending" || p.status === "success").map((p) => p.supplierOrderId));
     return this.supplierOrders

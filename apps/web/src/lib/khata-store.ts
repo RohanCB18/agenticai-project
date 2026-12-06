@@ -1,5 +1,5 @@
 import "server-only";
-import { type Balance, type Customer, defaultAlertLevel, type KhataStore, type LedgerEntry, type PaymentLink, type Product, type Supplier, type SupplierPayout } from "@munshi/agents";
+import { type Balance, type Customer, defaultAlertLevel, type KhataStore, type LedgerEntry, type PaymentLink, type Product, type Supplier, type SupplierOrderRecord, type SupplierPayout } from "@munshi/agents";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { cashfreeSendsSms, createPaymentLink as createCashfreeLink, createUpiQr } from "@/lib/cashfree";
 import { cancelOpenRequests, reconcilePayments } from "@/lib/payments";
@@ -419,6 +419,39 @@ export function createSupabaseKhataStore(db: SupabaseClient, merchantId: string,
         "List supplier payments",
       ) as { amount_paise: number | string; status: SupplierPayout["status"]; utr: string | null; created_at: string }[];
       return rows.map((r) => ({ amountPaise: Number(r.amount_paise), status: r.status, utr: r.utr, at: r.created_at }));
+    },
+
+    async recentSupplierOrders(limit) {
+      const rows = must(
+        await db
+          .from("supplier_orders")
+          .select("order_ref, supplier, quote_id, lines, total_paise, delivery_slot, status, created_at, delivered_at")
+          .eq("merchant_id", merchantId)
+          .order("created_at", { ascending: false })
+          .limit(limit),
+        "List recent supplier orders",
+      ) as {
+        order_ref: string;
+        supplier: string;
+        quote_id: string;
+        lines: SupplierOrderRecord["lines"] | null;
+        total_paise: number | string;
+        delivery_slot: string | null;
+        status: SupplierOrderRecord["status"];
+        created_at: string;
+        delivered_at: string | null;
+      }[];
+      return rows.map((r) => ({
+        orderRef: r.order_ref,
+        supplier: r.supplier,
+        quoteId: r.quote_id,
+        lines: r.lines ?? [],
+        totalPaise: Number(r.total_paise),
+        deliverySlot: r.delivery_slot,
+        status: r.status,
+        orderedAt: r.created_at,
+        deliveredAt: r.delivered_at,
+      }));
     },
 
     async unpaidSupplierOrders(supplierName) {

@@ -361,6 +361,7 @@ describe("specialist desks", () => {
       "setProductGst",
       "setReorderLevel",
       "supplierDues",
+      "supplierOrderStatus",
       "tagAllProducts",
       "updateStock",
     ]);

@@ -233,3 +233,53 @@ describe("askWholesaler", () => {
     quiet.mockRestore();
   });
 });
+
+describe("supplierOrderStatus", () => {
+  /** A wholesaler that tracks deliveries: on its way until deliveredAt is set. */
+  class TrackingSupplier extends FakeSupplier {
+    tracked: string[] = [];
+    deliveredAt: string | null = null;
+    async delivery({ orderId }: { orderId: string; quoteId: string; orderedAt: string }) {
+      this.tracked.push(orderId);
+      return this.deliveredAt
+        ? { status: "delivered" as const, supplier: this.name, orderId, invoiceNo: "INV-1", lines: LINES, total: "₹1,300", totalPaise: 130_000, deliveredAt: this.deliveredAt }
+        : { status: "on_the_way" as const, supplier: this.name, orderId, expectedAt: "2026-12-06T06:26:00Z", deliverySlot: "Sat 14 Nov, 10 am to 1 pm" };
+    }
+  }
+
+  async function shopWithOrder(supplier: TrackingSupplier) {
+    const store = new MemoryStore();
+    await store.saveSupplierOrder({ ...(await supplier.order(QUOTE_ID)), quoteId: QUOTE_ID });
+    store.supplierOrderTimes.set("ST-1A2B3C4D", { orderedAt: "2026-12-06T06:23:00Z" });
+    return store;
+  }
+
+  it("says the order is on its way and when it is due, in India time", async () => {
+    const supplier = new TrackingSupplier();
+    const tools = createKhataTools(await shopWithOrder(supplier), "RCB", { supplier });
+    const out = await tools.supplierOrderStatus.execute!({ item: "rice" }, ctx());
+    expect(supplier.tracked).toEqual(["ST-1A2B3C4D"]);
+    expect(out).toMatchObject({ status: "found", orders: [{ orderId: "ST-1A2B3C4D", status: "on_the_way", items: ["Sona Masoori Rice 25 kg"] }] });
+    expect(JSON.stringify(out)).toMatch(/11:56/);
+    expect(out).not.toHaveProperty("noOrderFor");
+  });
+
+  it("says when it came, once the wholesaler has delivered it", async () => {
+    const supplier = new TrackingSupplier();
+    supplier.deliveredAt = "2026-12-06T06:30:00Z";
+    const out = await createKhataTools(await shopWithOrder(supplier), "RCB", { supplier }).supplierOrderStatus.execute!({}, ctx());
+    expect(out).toMatchObject({ orders: [{ status: "delivered" }] });
+    expect(JSON.stringify(out)).toMatch(/12:00/);
+  });
+
+  it("names the orders there are when none has the item, without blaming the wholesaler", async () => {
+    const supplier = new TrackingSupplier();
+    const out = await createKhataTools(await shopWithOrder(supplier), "RCB", { supplier }).supplierOrderStatus.execute!({ item: "ghee" }, ctx());
+    expect(out).toMatchObject({ noOrderFor: "ghee", orders: [{ orderId: "ST-1A2B3C4D" }] });
+  });
+
+  it("says there is no order when none was placed", async () => {
+    const supplier = new TrackingSupplier();
+    expect(await createKhataTools(new MemoryStore(), "RCB", { supplier }).supplierOrderStatus.execute!({}, ctx())).toMatchObject({ status: "no_orders" });
+  });
+});

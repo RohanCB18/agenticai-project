@@ -140,6 +140,10 @@ const LEDGER_LABELS: Record<string, string> = { credit_given: "udhaar", payment_
 /** The entries an owner can correct, by the words the agent uses. */
 const CORRECTABLE = { udhaar: "credit_given", payment: "payment_received", sale: "sale", expense: "expense" } as const;
 
+/** "6 Dec, 11:56 am" in India time. */
+const indianTime = (iso: string) =>
+  new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true });
+
 /** "12 Oct 2026" in India time: the day the owner would say, not the UTC one. */
 const indianDate = (iso: string) => new Date(iso).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" });
 
@@ -904,8 +908,8 @@ export function createKhataTools(store: KhataStore, shopName = "your shop", opti
 
     askWholesaler: tool({
       description:
-        "Ask the wholesaler's order desk something in words, for the owner: whether they have an item, a substitute for something out of stock, what to add to reach their minimum order, when an order will come. Pass the owner's question as it would be put to the wholesaler, in the owner's language. For a plain quote of items, use askSupplierQuote.",
-      inputSchema: z.object({ question: z.string().min(2).max(500).describe('e.g. "Basmati rice hai kya?", "Ghee kab tak aayega?"') }),
+        "Ask the wholesaler's order desk something in words, for the owner: whether they have an item, a substitute for something out of stock, what to add to reach their minimum order. Where the shop's own order is (\"kab aayega?\") is supplierOrderStatus, not this. Pass the names of goods in English letters (poha, not ಪೋಹಾ). Pass the owner's question as it would be put to the wholesaler, in the owner's language. For a plain quote of items, use askSupplierQuote.",
+      inputSchema: z.object({ question: z.string().min(2).max(500).describe('e.g. "Basmati rice hai kya?", "Desi ghee ki jagah kya hai?"') }),
       execute: async ({ question }) => {
         if (!supplier) return NO_SUPPLIER;
         if (!supplier.ask) return { status: "not_supported", hint: "This wholesaler only takes quotes and orders: use askSupplierQuote." };
@@ -932,6 +936,50 @@ export function createKhataTools(store: KhataStore, shopName = "your shop", opti
         } catch (error) {
           return supplierDown(supplier.name, error);
         }
+      },
+    }),
+
+    supplierOrderStatus: tool({
+      description:
+        "Where the shop's own orders with the wholesaler are: what was ordered, when, and whether it is on its way (and when it is due) or delivered. Use it for \"poha kab aayega?\", \"Sharma Traders ka order kahan hai?\", \"mera order aaya kya?\", even when the owner says to ask the wholesaler. Pass the item if the owner names one, in English letters (\"poha\", not \"ಪೋಹಾ\").",
+      inputSchema: z.object({ item: z.string().max(60).optional().describe('An item the owner asked about, e.g. "poha"') }),
+      execute: async ({ item }) => {
+        if (!store.recentSupplierOrders) return { status: "not_supported", hint: "Say Munshi can't see the shop's orders yet." };
+        const orders = (await store.recentSupplierOrders(10)).filter((o) => o.status !== "cancelled");
+        if (orders.length === 0) return { status: "no_orders", hint: "Tell the owner there is no order with the wholesaler on record." };
+        const holding = (o: (typeof orders)[number]) => o.lines.map((l) => ({ name: l.item, aliases: [] as string[] }));
+        const matching = item ? orders.filter((o) => rankProducts(item, holding(o)).length > 0) : [];
+        const chosen = (matching.length > 0 ? matching : orders).slice(0, 3);
+        const described = await Promise.all(
+          chosen.map(async (o) => {
+            const base = {
+              orderId: o.orderRef,
+              supplier: o.supplier,
+              items: o.lines.map((l) => `${l.item} ${l.quantity} ${l.unit}`),
+              total: formatINR(o.totalPaise),
+              ordered: indianTime(o.orderedAt),
+            };
+            if (o.status === "delivered") return { ...base, status: "delivered", deliveredAt: o.deliveredAt ? indianTime(o.deliveredAt) : null };
+            if (!supplier?.delivery || supplier.name.toLowerCase() !== o.supplier.toLowerCase()) return { ...base, status: "on_the_way", due: o.deliverySlot };
+            try {
+              const note = await supplier.delivery({ orderId: o.orderRef, quoteId: o.quoteId, orderedAt: o.orderedAt });
+              return note.status === "delivered"
+                ? { ...base, status: "delivered", deliveredAt: indianTime(note.deliveredAt) }
+                : { ...base, status: "on_the_way", due: note.expectedAt ? indianTime(note.expectedAt) : note.deliverySlot };
+            } catch {
+              return { ...base, status: "on_the_way", due: o.deliverySlot, note: "The wholesaler didn't answer just now; this is the slot it promised." };
+            }
+          }),
+        );
+        return {
+          status: "found",
+          ...(item && matching.length === 0 ? { noOrderFor: item } : {}),
+          orders: described,
+          hint:
+            item && matching.length === 0
+              ? `No recent order has ${item}. Say so, and name what the latest orders were. Don't say the wholesaler lacks it.`
+              : "Tell the owner where the order is: on its way and due when, or delivered when, with its items. Answer only from this; never make up a time.",
+        };
       },
     }),
 

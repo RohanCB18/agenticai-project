@@ -36,6 +36,17 @@ def test_finding_goods_by_local_names_and_kinds():
     assert all("Basmati" not in i["name"] for i in find_items("basmati")["items"])  # not stocked: never invented
 
 
+def test_finding_goods_named_in_kannada_or_hindi_script():
+    # Live, 6 Dec 2026: a Kannada question had the desk search "ಪೋಹಾ", find nothing, and tell the
+    # shop it didn't stock poha, minutes after delivering 20 kg of it.
+    assert [i["name"] for i in find_items("ಪೋಹಾ")["items"]] == ["Poha"]
+    assert [i["name"] for i in find_items("ಪೋಹಾ ಯಾವಾಗ ಬರುತ್ತೆ")["items"]] == ["Poha"]
+    assert [i["name"] for i in find_items("पोहा")["items"]] == ["Poha"]
+    assert [i["name"] for i in find_items("ಅಕ್ಕಿ")["items"]] == ["Sona Masoori Rice"]
+    assert "Toor Dal" in [i["name"] for i in find_items("ತೊಗರಿ ಬೇಳೆ")["items"]]
+    assert [i["name"] for i in find_items("akki")["items"]] == ["Sona Masoori Rice"]  # still not avalakki
+
+
 def test_the_desk_quotes_through_the_price_list_and_answers_in_words():
     client, sent = scripted_sarvam(
         tool_call("make_quote", {"items": [{"name": "Maggi", "quantity": 11}]}),

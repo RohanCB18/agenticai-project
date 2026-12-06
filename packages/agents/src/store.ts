@@ -55,6 +55,18 @@ export type Memory = { id: string; fact: string; customerId: string | null; crea
 export type Supplier = { id: string; name: string; aliases: string[]; account: string | null; verified: boolean };
 /** A wholesaler order not yet paid (nor being paid). */
 export type SupplierOrderDue = { id: string; orderRef: string; totalPaise: Paise; createdAt: string };
+/** An order the shop placed with a wholesaler, as Munshi recorded it. */
+export type SupplierOrderRecord = {
+  orderRef: string;
+  supplier: string;
+  quoteId: string;
+  lines: SupplierOrder["lines"];
+  totalPaise: Paise;
+  deliverySlot: string | null;
+  status: "confirmed" | "delivered" | "cancelled";
+  orderedAt: string;
+  deliveredAt: string | null;
+};
 /** A supplier payment. With Cashfree Easy Split it starts as a payment page (paymentUrl) the owner pays. */
 /** How a supplier payment went. `via` "balance": Cashfree Payouts, from the shop's balance; "page": an Easy Split page the owner pays (then `reason` says why the balance didn't pay, if it was tried). */
 export type SupplierPayout = { id: string; status: "pending" | "success" | "failed" | "reversed"; amountPaise: Paise; utr: string | null; reason: string | null; paymentUrl?: string | null; via?: "balance" | "page" };
@@ -93,6 +105,8 @@ export interface KhataStore {
   listSuppliers(): Promise<Supplier[]>;
   /** Orders to a supplier, by name as the wholesaler gave it, that nothing has paid yet. Newest first. */
   unpaidSupplierOrders(supplierName: string): Promise<SupplierOrderDue[]>;
+  /** The shop's latest orders with wholesalers, newest first. Optional: a store without it can't say where an order is. */
+  recentSupplierOrders?(limit: number): Promise<SupplierOrderRecord[]>;
   /** How much of each product sold (product id → quantity) since a time: for planning stock. */
   soldSince?(since: Date): Promise<Map<string, number>>;
   /** The latest payments to a supplier, newest first: how much, how they ended, and when (ISO time). */

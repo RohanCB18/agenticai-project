@@ -23,7 +23,7 @@ from typing import Any
 
 import httpx
 
-from munshi_distributor.catalog import CATALOG, find_item
+from munshi_distributor.catalog import CATALOG, clean_name, find_item, has_words
 from munshi_distributor.pricing import (
     MIN_ORDER_PAISE,
     SUPPLIER,
@@ -51,8 +51,13 @@ supermarkets. Another business's agent is writing to you on behalf of a shop.
 How you work:
 - Use the tools for every fact: what you stock (find_items), prices and what an order would cost \
 (make_quote: always use it for a total, so the shop gets a signed quote), and where an order is \
-(track_order). Never state a price, pack size, discount, stock \
-level, minimum order or delivery date that a tool didn't give you in this conversation.
+(track_order). Search find_items with the goods' name in English letters ('poha', not 'ಪೋಹಾ' or \
+'पोहा'), and never say you don't stock something before searching its English name.
+- A question about the shop's own order ("when will my poha come?") needs its order id for \
+track_order. If the message gives none, don't guess: say the shop's agent should check the order \
+with its order id. Never say you don't have an item because of such a question.
+- Never state a price, pack size, discount, stock level, minimum order or delivery date that a tool \
+didn't give you in this conversation.
 - Goods go out in whole packs (a 25 kg bag, a box of 48). Minimum order {rupees(MIN_ORDER_PAISE)}. \
 Discounts: 2% from ₹5,000, 4% from ₹15,000. Prices are fixed by the price list and not negotiated: \
 if asked for a lower price, say so politely and point to the volume discount instead.
@@ -77,7 +82,9 @@ TOOLS: list[dict[str, Any]] = [
             "with pack size, price per unit and whether they're in stock. Empty query lists everything.",
             "parameters": {
                 "type": "object",
-                "properties": {"query": {"type": "string", "description": "e.g. 'rice', 'akki', 'dal', 'ghee'"}},
+                "properties": {
+                    "query": {"type": "string", "description": "In English letters, e.g. 'rice', 'akki', 'dal', 'poha'"}
+                },
                 "required": ["query"],
             },
         },
@@ -144,12 +151,10 @@ def find_items(query: str) -> dict[str, Any]:
     if not q:
         return {"items": [_item_view(i) for i in CATALOG]}
     sure = find_item(q)
-    words = [re.escape(w) for w in q.split() if len(w) > 2]
+    words = [w for w in clean_name(q).split() if len(w) > 2]
     # Whole words: "akki" is rice, not the poha whose local name is "avalakki".
     matches = [
-        i
-        for i in CATALOG
-        if i is sure or any(re.search(rf"\b{w}\b", " | ".join([i.name, *i.aliases]).lower()) for w in words)
+        i for i in CATALOG if i is sure or any(has_words(clean_name(n), w) for n in (i.name, *i.aliases) for w in words)
     ]
     return {"items": [_item_view(i) for i in matches]} if matches else {"items": [], "note": "nothing like that"}
 
