@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion, useDragControls } from "motion/react";
 import { NumberTicker, Reveal } from "@/components/ui/motion";
+import { ProductCard } from "@/components/ui/product-card";
 import { rupees } from "@/lib/counter-bill";
 import type { StoreProduct } from "@/lib/online-shop";
 import { AISLES, MAX_ORDER_PAISE, orderStep } from "@/lib/shop";
@@ -431,7 +432,7 @@ function Grid({
   return (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
       {products.map((p) => (
-        <ProductCard
+        <ShelfItem
           key={p.id}
           product={p}
           quantity={cart[p.id] ?? 0}
@@ -442,7 +443,7 @@ function Grid({
   );
 }
 
-function ProductCard({
+function ShelfItem({
   product,
   quantity,
   change,
@@ -454,44 +455,28 @@ function ProductCard({
   const soldOut = product.most === 0;
   const few = !soldOut && product.most <= 5 * orderStep(product.unit);
   return (
-    <article className="group flex flex-col rounded-2xl border border-line bg-surface p-2.5 shadow-card transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-lift">
-      <div
-        className="relative grid aspect-square place-items-center overflow-hidden rounded-xl"
-        style={tint(product.aisle)}
-      >
-        <span
-          className={`text-5xl transition-transform duration-300 group-hover:scale-110 sm:text-6xl ${soldOut ? "opacity-40 grayscale" : ""}`}
-          aria-hidden
-        >
+    <ProductCard
+      name={product.name}
+      step={stepLabel(product.unit)}
+      price={rupees(product.pricePaise * orderStep(product.unit))}
+      media={
+        <span className="text-5xl sm:text-6xl" aria-hidden>
           {product.emoji}
         </span>
-        {few && (
-          <span className="absolute top-1.5 left-1.5 rounded-md bg-amber-500 px-1.5 py-0.5 text-[11px] font-bold text-white shadow-sm">
-            Only {product.most} {product.unit} left
-          </span>
-        )}
-        {soldOut && (
-          <span className="absolute bottom-2 rounded-full bg-ink px-2.5 py-1 text-xs font-semibold text-paper">
-            Sold out
-          </span>
-        )}
-      </div>
-      <p className="mt-2 text-xs text-muted">{stepLabel(product.unit)}</p>
-      <h3 className="line-clamp-2 min-h-[2.5rem] text-sm font-medium leading-tight">
-        {product.name}
-      </h3>
-      <div className="mt-auto flex items-center justify-between gap-2 pt-2">
-        <span className="font-semibold tabular-nums">
-          {rupees(product.pricePaise * orderStep(product.unit))}
-        </span>
-        <Stepper
-          product={product}
-          quantity={quantity}
-          change={change}
-          disabled={soldOut}
-        />
-      </div>
-    </article>
+      }
+      mediaStyle={tint(product.aisle)}
+      stock={
+        soldOut
+          ? { state: "out-of-stock" }
+          : few
+            ? { state: "low-stock", left: `${product.most} ${product.unit}` }
+            : { state: "in-stock" }
+      }
+      quantity={quantity}
+      atMost={quantity >= product.most}
+      onAdd={() => change(product, 1)}
+      onLess={() => change(product, -1)}
+    />
   );
 }
 
