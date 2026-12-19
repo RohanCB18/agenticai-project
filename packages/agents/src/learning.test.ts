@@ -23,6 +23,14 @@ describe("what may be remembered", () => {
     expect(keepable("ok")).toBe(false);
   });
 
+  it("not facts that say nothing, nor Munshi's own name as the owner's", () => {
+    expect(keepable("Suresh is a customer of the shop.")).toBe(false);
+    expect(keepable("The shop owner prefers to be called Munshi and wants the assistant to talk in Kannada only.")).toBe(false);
+    expect(keepable("Suresh is a customer who comes on Sundays.")).toBe(true);
+    expect(keepable("The owner likes to be called Didi.")).toBe(true);
+    expect(keepable("The owner wants Munshi to call customers politely.")).toBe(true);
+  });
+
   it("only from messages that could hold a fact", () => {
     expect(worthLearning("haan")).toBe(false);
     expect(worthLearning("ok ji")).toBe(false);
@@ -83,6 +91,16 @@ describe("learning from an exchange", () => {
     const call = model.doGenerateCalls[0]!;
     expect(call.temperature).toBe(0);
     expect(call.providerOptions).toEqual({ sarvam: { reasoningEffort: "none" } });
+  });
+
+  it("adds nothing about a customer the owner didn't name", async () => {
+    // Live, 19 Dec: a question about Ramesh re-saved a fact about Fatima.
+    const model = replying('{"memory": [{"op": "add", "fact": "Fatima comes to the shop every Saturday morning.", "about": "Fatima"}, {"op": "add", "fact": "Fatima visits on Saturdays.", "about": null}]}');
+    expect(await learnFromExchange(model, { owner: "Ramesh kab pay karta hai?", reply: "Saturday ko" }, known, customers)).toEqual([]);
+    const shop = replying('{"memory": [{"op": "add", "fact": "The shop is closed on Sundays.", "about": null}]}');
+    expect(await learnFromExchange(shop, { owner: "Sunday ko dukaan band rehti hai", reply: "Theek hai" }, known, customers)).toHaveLength(1);
+    // A name in the owner's own script, matched by the app with its aliases.
+    expect(await learnFromExchange(model, { owner: "ಫಾತಿಮಾ ಪ್ರತಿ ಶನಿವಾರ ಬರುತ್ತಾರೆ", reply: "ಸರಿ" }, known, customers, ["Fatima"])).toHaveLength(2);
   });
 
   it("doesn't ask about a plain yes, and survives a model that fails", async () => {

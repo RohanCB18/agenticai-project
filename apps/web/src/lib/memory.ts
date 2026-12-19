@@ -117,7 +117,7 @@ export async function learnFromTurn(
     const rows = (await related(db, merchantId, vector, mentioned.map((c) => c.id), 10, 0.72)).filter((r) => !isLanguageChoiceFact(r.fact));
     const nameOf = new Map(customers.map((c) => [c.id, c.name]));
     const known: KnownFact[] = rows.map((r) => ({ id: r.id, fact: r.fact, about: r.customer_id ? (nameOf.get(r.customer_id) ?? null) : null }));
-    const ops = await learnFromExchange(model, { owner: turn.owner, reply: turn.reply }, known, customers.map((c) => c.name));
+    const ops = await learnFromExchange(model, { owner: turn.owner, reply: turn.reply }, known, customers.map((c) => c.name), mentioned.map((c) => c.name));
     const result = await applyOps(db, merchantId, ops, { customers, embed, evidence: turn.owner, source: turn.source });
     if (result.added + result.updated + result.forgot) console.info(`[munshi] memory: learned ${result.added}, updated ${result.updated}, forgot ${result.forgot}`);
     return result;
