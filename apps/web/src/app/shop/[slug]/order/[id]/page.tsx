@@ -2,11 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { after, connection } from "next/server";
 import { Suspense } from "react";
-import { Banknote, CheckCircle2, Clock, MapPin, ShoppingBag } from "lucide-react";
+import { Banknote, CheckCircle2, MapPin, ShoppingBag } from "lucide-react";
 import { rupees } from "@/lib/counter-bill";
 import { afterSaleRecorded, openStore, orderForBuyer } from "@/lib/online-shop";
+import { orderNumber, trackOrder } from "@/lib/order-tracking";
+import { aisleOf } from "@/lib/shop";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { Confetti } from "@/components/ui/motion";
+import { OrderTracking } from "@/components/ui/order-tracking";
 import { cn } from "@/lib/utils";
 import { WatchPayment } from "./watch-payment";
 
@@ -21,6 +24,9 @@ export default function OrderPage({ params }: PageProps<"/shop/[slug]/order/[id]
     </main>
   );
 }
+
+/** When the page was asked for: the tracker compares it with the order's time. */
+const requestTime = () => Date.now();
 
 /** An online order as its customer sees it: paid or waiting, what's coming, and where. */
 async function Order({ params }: { params: PageProps<"/shop/[slug]/order/[id]">["params"] }) {
@@ -46,8 +52,7 @@ async function Order({ params }: { params: PageProps<"/shop/[slug]/order/[id]">[
   const paid = order.status === "paid";
   const waiting = order.status === "open";
   const placedAt = new Date(order.placedAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit", day: "numeric", month: "short" });
-  const steps = ["Placed", "Paid", "Packing", "On the way"];
-  const reached = paid ? 3 : waiting ? 1 : 0;
+  const tracking = trackOrder({ ...order, total: rupees(order.totalPaise) }, store.shopName, requestTime());
 
   return (
     <>
@@ -64,7 +69,7 @@ async function Order({ params }: { params: PageProps<"/shop/[slug]/order/[id]">[
           {paid ? "Order placed!" : waiting ? "Waiting for your payment" : "This order was cancelled"}
         </h1>
         <p className="relative mt-1 text-muted">
-          {paid ? `${store.shopName} is packing it. It should reach you in about 30 minutes.` : waiting ? "Pay on Cashfree's page and this page updates by itself." : "Nothing was charged."}
+          {paid ? `${store.shopName} is packing it. It usually reaches you in about 30 minutes.` : waiting ? "Pay on Cashfree's page and this page updates by itself." : "Nothing was charged."}
         </p>
         {waiting && <WatchPayment slug={slug} orderId={order.id} payUrl={order.payUrl} totalPaise={order.totalPaise} />}
         {paid && (
@@ -73,36 +78,24 @@ async function Order({ params }: { params: PageProps<"/shop/[slug]/order/[id]">[
             {order.method === "upi" ? "Paid by UPI" : "Cash on delivery"} · {rupees(order.totalPaise)}
           </p>
         )}
-        {order.status !== "cancelled" && (
-          <ol className="relative mt-6 grid grid-cols-4 gap-1 text-left">
-            {steps.map((step, i) => (
-              <li key={step} className="flex flex-col gap-1.5">
-                <span className="h-1.5 overflow-hidden rounded-full bg-line">
-                  {i <= reached && (
-                    <span
-                      className={cn("block h-full origin-left animate-grow rounded-full", i < reached ? "bg-success" : "bg-accent")}
-                      style={{ animationDelay: `${200 + i * 250}ms` }}
-                    />
-                  )}
-                </span>
-                <span className={cn("text-xs", i <= reached ? "font-medium" : "text-muted")}>{step}</span>
-              </li>
-            ))}
-          </ol>
-        )}
       </section>
 
-      <section className="animate-rise rounded-3xl border border-line bg-surface p-5 shadow-card [animation-delay:80ms]">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h2 className="font-semibold">
-              {order.items.length} item{order.items.length === 1 ? "" : "s"} from {store.shopName}
-            </h2>
-            <p className="flex items-center gap-1 text-xs text-muted">
-              <Clock className="size-3" /> Ordered {placedAt}
-            </p>
-          </div>
-        </div>
+      {tracking && (
+        <OrderTracking
+          className="animate-rise [animation-delay:80ms]"
+          orderNumber={orderNumber(order.id)}
+          placedOn={`Placed ${placedAt}`}
+          total={rupees(order.totalPaise)}
+          products={order.items.map((item) => ({ name: item.name, emoji: aisleOf(item.name).emoji }))}
+          {...tracking}
+        />
+      )}
+
+      <section className="animate-rise rounded-3xl border border-line bg-surface p-5 shadow-card [animation-delay:160ms]">
+        <h2 className="font-semibold">
+          {order.items.length} item{order.items.length === 1 ? "" : "s"} from {store.shopName}
+        </h2>
+        {!tracking && <p className="text-xs text-muted">Ordered {placedAt}</p>}
         <ul className="mt-3 divide-y divide-line">
           {order.items.map((item) => (
             <li key={item.productId} className="flex justify-between gap-3 py-2.5 text-sm">
@@ -129,7 +122,7 @@ async function Order({ params }: { params: PageProps<"/shop/[slug]/order/[id]">[
 
       <Link
         href={`/shop/${slug}`}
-        className="animate-rise rounded-2xl border border-accent/50 bg-surface px-4 py-3.5 text-center font-semibold text-accent shadow-card transition-colors [animation-delay:160ms] hover:bg-accent-soft"
+        className="animate-rise rounded-2xl border border-accent/50 bg-surface px-4 py-3.5 text-center font-semibold text-accent shadow-card transition-colors [animation-delay:240ms] hover:bg-accent-soft"
       >
         Order more
       </Link>

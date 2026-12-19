@@ -14,16 +14,14 @@ import {
   Camera,
   CheckCircle2,
   HandCoins,
-  Minus,
   PackageOpen,
   Plus,
   QrCode,
-  ScanBarcode,
   Search,
-  Trash2,
   X,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
+import { BillPanel, type BillPanelLine } from "@/components/ui/bill-panel";
 import { button as kitButton, field } from "@/components/ui/kit";
 import { Confetti, NumberTicker } from "@/components/ui/motion";
 import {
@@ -107,6 +105,27 @@ export function Till({
     lines.length > 0 &&
     lines.every((l) => l.quantity > 0 && (l.pricePaise ?? 0) > 0) &&
     totalPaise >= 100;
+
+  const billLines = lines.flatMap<BillPanelLine>((line) => {
+    const p = byId.get(line.productId);
+    if (!p) return [];
+    const weighed = isWeighed(p.unit);
+    const small = /^(g|ml)/i.test(p.unit);
+    return {
+      id: p.id,
+      name: p.name,
+      unit: p.unit,
+      quantity: line.quantity,
+      pricePaise: line.pricePaise,
+      amountPaise: lineAmount(line.quantity, line.pricePaise ?? 0),
+      step: weighed ? (small ? 50 : 0.25) : 1,
+      quick: weighed ? quickQuantities(p.unit) : undefined,
+      warning:
+        line.quantity > p.stock
+          ? `Munshi has only ${amount(p.stock)} ${p.unit} on record; the bill still goes through.`
+          : undefined,
+    };
+  });
 
   const focusSearch = () => window.setTimeout(() => search.current?.focus(), 0);
 
@@ -497,170 +516,13 @@ export function Till({
         className="flex scroll-mt-4 flex-col gap-3 lg:sticky lg:top-6 lg:self-start"
         aria-label="The bill"
       >
-        <div className={cn(card, "overflow-hidden shadow-lift")}>
-          <h2 className="flex items-center justify-between border-b border-line px-4 py-3.5 font-display text-lg font-semibold">
-            Bill
-            {lines.length > 0 && (
-              <span className="rounded-full bg-accent-soft px-2.5 py-0.5 font-sans text-xs font-medium text-accent">
-                {lines.length} item{lines.length === 1 ? "" : "s"}
-              </span>
-            )}
-          </h2>
-          {lines.length === 0 ? (
-            <div className="flex flex-col items-center gap-2 px-4 py-10 text-center text-sm text-muted">
-              <span className="grid size-12 place-items-center rounded-2xl bg-accent-soft text-accent">
-                <ScanBarcode className="size-6" />
-              </span>
-              Scan or tap what the customer is buying.
-            </div>
-          ) : (
-            <ul className="divide-y divide-line">
-              <AnimatePresence initial={false}>
-                {lines.map((line) => {
-                  const p = byId.get(line.productId);
-                  if (!p) return null;
-                  const weighed = isWeighed(p.unit);
-                  const step = weighed
-                    ? p.unit.toLowerCase().startsWith("g") ||
-                      p.unit.toLowerCase() === "ml"
-                      ? 50
-                      : 0.25
-                    : 1;
-                  const over = line.quantity > p.stock;
-                  return (
-                    <motion.li
-                      key={line.productId}
-                      layout
-                      initial={{ opacity: 0, height: 0 }}
-                      animate={{ opacity: 1, height: "auto" }}
-                      exit={{ opacity: 0, height: 0, x: 40 }}
-                      transition={{
-                        type: "spring",
-                        stiffness: 420,
-                        damping: 36,
-                      }}
-                      className="flex flex-col gap-2 overflow-hidden px-4 py-3"
-                    >
-                      <div className="flex items-baseline justify-between gap-2">
-                        <span className="font-medium">{p.name}</span>
-                        <span className="font-mono tabular-nums">
-                          {rupees(
-                            lineAmount(line.quantity, line.pricePaise ?? 0),
-                          )}
-                        </span>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2 text-sm">
-                        <button
-                          className={cn(button, "size-8 px-0")}
-                          onClick={() =>
-                            setLine(p.id, {
-                              quantity: amount(
-                                Math.max(step, line.quantity - step),
-                              ),
-                            })
-                          }
-                          aria-label={`One less ${p.name}`}
-                        >
-                          <Minus className="size-4" />
-                        </button>
-                        <input
-                          type="number"
-                          inputMode="decimal"
-                          min={step}
-                          step={step}
-                          value={line.quantity}
-                          onChange={(e) =>
-                            setLine(p.id, { quantity: Number(e.target.value) })
-                          }
-                          className="h-8 w-16 rounded-lg border border-line bg-paper px-2 text-center tabular-nums outline-none focus-visible:border-accent"
-                          aria-label={`Quantity of ${p.name} in ${p.unit}`}
-                        />
-                        <span>{p.unit}</span>
-                        <button
-                          className={cn(button, "size-8 px-0")}
-                          onClick={() =>
-                            setLine(p.id, {
-                              quantity: amount(line.quantity + step),
-                            })
-                          }
-                          aria-label={`One more ${p.name}`}
-                        >
-                          <Plus className="size-4" />
-                        </button>
-                        <span className="text-muted">at ₹</span>
-                        <input
-                          type="number"
-                          inputMode="decimal"
-                          min={0}
-                          step={0.5}
-                          value={
-                            line.pricePaise === null
-                              ? ""
-                              : line.pricePaise / 100
-                          }
-                          placeholder="price"
-                          onChange={(e) =>
-                            setLine(p.id, {
-                              pricePaise:
-                                e.target.value === ""
-                                  ? null
-                                  : Math.round(Number(e.target.value) * 100),
-                            })
-                          }
-                          className={`h-8 w-20 rounded-lg border bg-paper px-2 text-right tabular-nums outline-none focus-visible:border-accent ${line.pricePaise ? "border-line" : "border-danger"}`}
-                          aria-label={`Price of ${p.name} per ${p.unit}`}
-                        />
-                        <span className="whitespace-nowrap text-muted">
-                          / {p.unit}
-                        </span>
-                        <button
-                          className="ml-auto grid size-8 place-items-center rounded-lg text-muted transition-colors hover:bg-danger-soft hover:text-danger"
-                          onClick={() => removeLine(p.id)}
-                          aria-label={`Remove ${p.name}`}
-                          title="Remove"
-                        >
-                          <Trash2 className="size-4" />
-                        </button>
-                      </div>
-                      {weighed && (
-                        <div className="flex flex-wrap gap-1.5">
-                          {quickQuantities(p.unit).map((q) => (
-                            <button
-                              key={q}
-                              className={cn(
-                                "rounded-full border px-2.5 py-0.5 text-xs transition-colors",
-                                line.quantity === q
-                                  ? "border-accent bg-accent-soft text-accent"
-                                  : "border-line hover:border-accent/50",
-                              )}
-                              onClick={() => setLine(p.id, { quantity: q })}
-                            >
-                              {q} {p.unit}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                      {over && (
-                        <p className="text-xs text-danger">
-                          Munshi has only {amount(p.stock)} {p.unit} on record;
-                          the bill still goes through.
-                        </p>
-                      )}
-                    </motion.li>
-                  );
-                })}
-              </AnimatePresence>
-            </ul>
-          )}
-          <div className="flex items-baseline justify-between border-t border-dashed border-line bg-accent-soft/30 px-4 py-4">
-            <span className="font-medium text-muted">Total</span>
-            <NumberTicker
-              value={totalPaise}
-              format={rupees}
-              className="font-display text-3xl font-semibold tracking-tight"
-            />
-          </div>
-        </div>
+        <BillPanel
+          lines={billLines}
+          totalPaise={totalPaise}
+          onQuantity={(id, quantity) => setLine(id, { quantity })}
+          onPrice={(id, pricePaise) => setLine(id, { pricePaise })}
+          onRemove={removeLine}
+        />
 
         {screen.kind === "udhaar" ? (
           <div className={cn(card, "flex flex-col gap-3 p-4")}>
@@ -747,6 +609,7 @@ export function Till({
         <div className="fixed inset-x-0 bottom-0 z-40 flex items-center justify-between gap-3 border-t border-line bg-surface/90 px-4 py-3 shadow-lift backdrop-blur-xl lg:hidden">
           <NumberTicker
             value={totalPaise}
+            kind="inr"
             format={rupees}
             className="font-display text-xl font-semibold"
           />

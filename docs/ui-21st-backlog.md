@@ -14,8 +14,8 @@ Ids are 21st.dev component ids (search results, 2026-12-05). Prefer components t
 | 1 | Dashboard | KPI Stat Card (47840) | Udhaar out, collected and sales tiles with count-up, change badge, 7/30-day sparkline | done (5 Dec) |
 | 1 | Dashboard | Timeline (35051) | "What Munshi did": the agent's actions from audit_log, grouped by day | done (5 Dec) |
 | 2 | Online store | Product Card (46375) | Storefront product tiles: price, stock left, add to cart | done (2026-12-06) |
-| 2 | Order page | Order Tracking (48095) | Animated placed → paid → packed → out → delivered tracker | todo |
-| 3 | Counter | Interactive Checkout (109) | The till's bill panel with animated totals | todo |
+| 2 | Order page | Order Tracking (48095) | Animated placed → paid → packed → out → delivered tracker | done (2026-12-19) |
+| 3 | Counter | Interactive Checkout (109) | The till's bill panel with animated totals | done (2026-12-19) |
 | 3 | Counter | Receipt Checkout (49034) | The "paid" screen as a printed receipt | todo |
 | 4 | Products & GST | Sortable Table (23561) | Stock table whose rows animate when sorted | todo |
 | 4 | Everywhere | Empty State (27575) | Shared animated empty state in the kit | todo |
@@ -34,3 +34,6 @@ Stop when this table is done, or earlier if the pages look finished: the job del
   class names. When a 21st component ships a CSS module, rename it to a plain `.css` file with a prefix (see
   `components/ui/timeline.css`, `tl-*`) and map the names in the component.
 - Prettier is not used in this repo; don't run it on existing files.
+- Downloading needs no script: the 21st connector's `find` with an `id` returns the code (2 a day).
+- The order tracker only shows what Munshi knows (placed, paid, the usual 30 minutes). Real packed / out for delivery
+  steps need the shop to mark them first.
