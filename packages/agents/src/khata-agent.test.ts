@@ -118,6 +118,33 @@ describe("reply language", () => {
     expect(notes[1]).not.toContain(FRESH_FIGURES_RULE);
   });
 
+  it("switches back when the owner lifts a one-language choice, whatever older facts say", async () => {
+    // Live, 19 Dec: "you can reply in any language now" got "from now on I'll reply only in Kannada".
+    const store = await seededStore();
+    await store.remember({ fact: "The shop owner wants the assistant to talk in Kannada only." });
+    let note = "";
+    const model = new MockLanguageModelV4({
+      doGenerate: async (options) => {
+        const last = options.prompt.at(-1);
+        note = last?.role === "system" ? last.content : "";
+        return text("Okay");
+      },
+    });
+    const say = (content: string) =>
+      createKhataAgent({ model, store, shopName: "Test", language: "hi", specialists: false, detectLanguage: async () => ({ languageCode: "en-IN", scriptCode: "Latn" }) }).generate({
+        messages: [{ role: "user", content }],
+      });
+
+    await say("From now on, talk in Kannada only");
+    expect(note).toContain("reply only in Kannada");
+    await say("how much is due in total?");
+    expect(note).toContain("reply only in Kannada");
+    await say("you can reply in any language now");
+    expect(note).toContain("Reply only in English");
+    expect(note).toContain("any language");
+    expect(note).not.toContain("reply only in Kannada");
+  });
+
   it("carries on without a rule if detection fails", async () => {
     const store = await seededStore();
     const agent = createKhataAgent({

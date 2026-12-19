@@ -4,6 +4,7 @@ import { isStepCount, type ModelMessage, ToolLoopAgent, type InferAgentUIMessage
 import { type Channel, type Desk, deskInstructions, deskTools, handedOffTo, handOffTool, justHandedOff, type Route, routeMessage } from "./desks";
 import type { ChartRunner } from "./charts";
 import type { KnowledgeBase } from "./knowledge";
+import { chosenLanguageRule, standingLanguage } from "./language-choice";
 import type { KhataStore } from "./store";
 import type { SupplierAgent } from "./supplier";
 import { findMentions, type Mention, mentionsHint, mentionsNote } from "./mentions";
@@ -169,6 +170,9 @@ export function createKhataAgent({ model, store, shopName, language, approvalSec
       const text = latestOwnerText(messages);
       const detected = text && detectLanguage ? await detectLanguage(text).catch(() => null) : null;
       const rule = detected ? replyLanguageRule(detected) : null;
+      const aboutCustomer = (await mentionsFor(messages).catch(() => [])).some((m) => m.customers.length > 0);
+      const choice = await standingLanguage(store, text, aboutCustomer).catch(() => null);
+      if (choice) return chosenLanguageRule(choice, rule);
       return rule ? `${rule} ${STANDING_LANGUAGE_RULE}` : STANDING_LANGUAGE_RULE;
     })();
     return languageRule;

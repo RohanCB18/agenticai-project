@@ -1,5 +1,6 @@
 export * from "./khata-agent";
 export * from "./desks";
+export * from "./language-choice";
 export * from "./match";
 export * from "./staples";
 export * from "./mentions";

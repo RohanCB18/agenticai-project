@@ -1,5 +1,5 @@
 import "server-only";
-import { findMentions, type KnownFact, learnFromExchange, type MemoryOp, sarvamModel } from "@munshi/agents";
+import { findMentions, isLanguageChoiceFact, type KnownFact, learnFromExchange, type MemoryOp, sarvamModel } from "@munshi/agents";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { LanguageModel } from "ai";
 import { type Embed, configuredEmbedder } from "@/lib/knowledge";
@@ -113,7 +113,8 @@ export async function learnFromTurn(
       findMentions(turn.owner, customers.map((c) => ({ name: c.name, aliases: c.aliases ?? [] })), [], []).flatMap((m) => m.customers),
     );
     const vector = await embed(turn.owner).catch(() => null);
-    const rows = await related(db, merchantId, vector, mentioned.map((c) => c.id), 10, 0.72);
+    // The reply-language choice is kept by code (language-choice.ts): the model isn't shown it to rewrite.
+    const rows = (await related(db, merchantId, vector, mentioned.map((c) => c.id), 10, 0.72)).filter((r) => !isLanguageChoiceFact(r.fact));
     const nameOf = new Map(customers.map((c) => [c.id, c.name]));
     const known: KnownFact[] = rows.map((r) => ({ id: r.id, fact: r.fact, about: r.customer_id ? (nameOf.get(r.customer_id) ?? null) : null }));
     const ops = await learnFromExchange(model, { owner: turn.owner, reply: turn.reply }, known, customers.map((c) => c.name));

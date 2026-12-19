@@ -78,7 +78,17 @@ async function amountDue(store: KhataStore, customer: Customer, amount?: number)
   const [balance] = await store.balances(customer.id);
   const outstanding = balance?.outstandingPaise ?? 0;
   const amountPaise = amount ? rupeesToPaise(amount) : outstanding;
-  if (amountPaise <= 0) return { ok: false, result: { status: "nothing_due", customer: customer.name } };
+  if (outstanding <= 0 || amountPaise <= 0) {
+    return {
+      ok: false,
+      result: {
+        status: "nothing_due",
+        customer: customer.name,
+        ...(outstanding < 0 ? { advance: formatINR(-outstanding) } : {}),
+        hint: "Tell the owner this customer owes nothing (and any advance they have), so there is nothing to collect. Don't ask for a phone number.",
+      },
+    };
+  }
   if (amountPaise > outstanding) {
     return { ok: false, result: { status: "exceeds_balance", customer: customer.name, owes: formatINR(outstanding), requested: formatINR(amountPaise) } };
   }
@@ -707,6 +717,9 @@ export function createKhataTools(store: KhataStore, shopName = "your shop", opti
       execute: async ({ customerName, amount }) => {
         const r = await resolveCustomer(store, customerName);
         if (!r.ok) return r.result;
+        // What's due comes first: live, the owner was asked for the number of a customer who owed nothing.
+        const due = await amountDue(store, r.customer, amount);
+        if (!due.ok) return due.result;
         if (!r.customer.phone) {
           return {
             status: "missing_phone",
@@ -714,9 +727,6 @@ export function createKhataTools(store: KhataStore, shopName = "your shop", opti
             hint: "Ask the owner for the customer's mobile number, save it with updateCustomer, then send the link.",
           };
         }
-
-        const due = await amountDue(store, r.customer, amount);
-        if (!due.ok) return due.result;
 
         let link;
         try {

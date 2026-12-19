@@ -98,6 +98,15 @@ describe("khata tools", () => {
     expect(out).toMatchObject({ status: "missing_phone" });
   });
 
+  it("says nothing is due before asking for a phone number", async () => {
+    // Live, Suresh had ₹100 in advance and no number: Munshi asked for the number.
+    await tools.recordCredit.execute!({ customerName: "Fatima", amount: 100 }, ctx);
+    await store.addLedgerEntry({ kind: "payment_received", amountPaise: 20000, customerId: (await store.listCustomers()).find((c) => c.name === "Fatima")!.id });
+    const out = await tools.sendPaymentLink.execute!({ customerName: "Fatima" }, ctx);
+    expect(out).toMatchObject({ status: "nothing_due", advance: "₹100" });
+    expect(store.links).toHaveLength(0);
+  });
+
   it("says a link wasn't sent when the payment service fails", async () => {
     await tools.recordCredit.execute!({ customerName: "Ramesh", amount: 430 }, ctx);
     store.linkFails = true;
