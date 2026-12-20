@@ -1,0 +1,231 @@
+/* The counter's printed receipt (receipt.tsx). Paper stays paper in dark mode, so its colours are
+   its own; everything around it uses Munshi's tokens. */
+
+.rcpt {
+  position: relative;
+  isolation: isolate;
+  width: min(100%, 400px);
+  margin-inline: auto;
+  color: #242225;
+  font-family: var(--font-mono), "Courier New", monospace;
+}
+
+.rcpt-printer {
+  position: relative;
+  height: 64px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: linear-gradient(180deg, color-mix(in oklab, var(--accent) 16%, var(--surface)), var(--surface) 45%, color-mix(in oklab, var(--ink) 8%, var(--surface)));
+  box-shadow: var(--shadow-lift);
+}
+
+.rcpt-slot {
+  position: absolute;
+  top: 30px;
+  right: 7%;
+  left: 7%;
+  height: 7px;
+  border-radius: 8px;
+  background: #17151a;
+  box-shadow: inset 0 2px 2px #000;
+}
+
+.rcpt-light {
+  position: absolute;
+  top: 14px;
+  right: 7%;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--success);
+  box-shadow: 0 0 6px var(--success);
+}
+
+.rcpt-feed {
+  position: relative;
+  z-index: 1;
+  width: 82%;
+  margin: -30px auto 0;
+  padding-bottom: 16px;
+  overflow: hidden;
+  filter: drop-shadow(0 12px 10px rgb(0 0 0 / 0.18));
+}
+
+.rcpt-paper {
+  --tooth: 8px;
+  padding: 24px 20px 28px;
+  background: linear-gradient(180deg, #a8a7a5 0, #e4e3df 8px, #fdfcf8 30px, #faf9f5 75%, #f1f0ec 100%);
+  -webkit-mask:
+    linear-gradient(#000 0 0) top / 100% calc(100% - var(--tooth)) no-repeat,
+    conic-gradient(from -45deg at bottom, #000 90deg, #0000 0) bottom / calc(var(--tooth) * 2) var(--tooth) repeat-x;
+  mask:
+    linear-gradient(#000 0 0) top / 100% calc(100% - var(--tooth)) no-repeat,
+    conic-gradient(from -45deg at bottom, #000 90deg, #0000 0) bottom / calc(var(--tooth) * 2) var(--tooth) repeat-x;
+  animation: rcpt-feed 1.3s cubic-bezier(0.77, 0, 0.175, 1) both;
+}
+
+@keyframes rcpt-feed {
+  from {
+    transform: translateY(calc(-100% + 14px));
+  }
+}
+
+.rcpt-store {
+  margin: 0 0 12px;
+  font-family: var(--font-display), sans-serif;
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.rcpt-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 8px;
+  padding: 7px 0;
+  border-block: 2px dotted #777;
+  font-size: 11px;
+}
+
+.rcpt-items {
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rcpt-items li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 6px 0;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.rcpt-product {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.rcpt-product small {
+  display: block;
+  margin-top: 1px;
+  color: #6b6563;
+  font-size: 11px;
+}
+
+.rcpt-amount {
+  white-space: nowrap;
+}
+
+.rcpt-total {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 2px dotted #777;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.rcpt-stamp {
+  display: table;
+  margin: 18px auto 10px;
+  padding: 5px 10px 4px 13px;
+  border: 2.5px solid currentColor;
+  border-radius: 4px;
+  color: #17754d;
+  font-family: var(--font-display), sans-serif;
+  font-size: 22px;
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: 3px;
+  transform: rotate(-5deg);
+  animation: rcpt-stamp 0.28s cubic-bezier(0.3, 1.5, 0.5, 1) 1.25s both;
+}
+
+.rcpt-stamp-due {
+  color: #9a5b0b;
+}
+
+@keyframes rcpt-stamp {
+  from {
+    opacity: 0;
+    transform: rotate(-5deg) scale(1.9);
+  }
+}
+
+.rcpt-note {
+  margin: 2px 0 0;
+  font-size: 11px;
+  text-align: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rcpt-paper,
+  .rcpt-stamp {
+    animation: none;
+  }
+}
+
+/* Print: only the paper, so a long bill runs on to the next page. Everything that neither holds the
+   receipt nor is part of it goes away. */
+@media print {
+  @page {
+    margin: 6mm;
+  }
+
+  html:has(.rcpt),
+  body:has(.rcpt) {
+    background: #fff !important;
+  }
+
+  body:has(.rcpt) :not(:has(.rcpt), .rcpt, .rcpt *),
+  .rcpt-printer {
+    display: none !important;
+  }
+
+  body:has(.rcpt) :has(.rcpt) {
+    display: block !important;
+    width: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: none !important;
+  }
+
+  .rcpt {
+    width: 72mm;
+    margin: 0;
+  }
+
+  .rcpt-feed {
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+    filter: none;
+  }
+
+  .rcpt-paper {
+    padding: 0;
+    background: none;
+    color: #000;
+    -webkit-mask: none;
+    mask: none;
+  }
+
+  .rcpt-paper,
+  .rcpt-stamp {
+    animation: none;
+  }
+
+  .rcpt-items li {
+    break-inside: avoid;
+  }
+}

@@ -53,6 +53,8 @@ async function Order({ params }: { params: PageProps<"/shop/[slug]/order/[id]">[
   const waiting = order.status === "open";
   const placedAt = new Date(order.placedAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit", day: "numeric", month: "short" });
   const tracking = trackOrder({ ...order, total: rupees(order.totalPaise) }, store.shopName, requestTime());
+  // Long past the usual time: the heading agrees with the tracker, not with the moment it was placed.
+  const late = paid && tracking?.live === false;
 
   return (
     <>
@@ -61,15 +63,15 @@ async function Order({ params }: { params: PageProps<"/shop/[slug]/order/[id]">[
           aria-hidden
           className={cn("pointer-events-none absolute -top-24 left-1/2 size-72 -translate-x-1/2 rounded-full blur-3xl", paid ? "bg-success/20" : waiting ? "bg-accent/20" : "bg-danger/15")}
         />
-        {paid && <Confetti className="bottom-auto h-40" />}
+        {paid && !late && <Confetti className="bottom-auto h-40" />}
         <p className={cn("relative text-6xl", paid ? "animate-float" : waiting ? "animate-pulse" : "")} aria-hidden>
-          {paid ? "🛵" : waiting ? "⏳" : "✖️"}
+          {late ? "🧺" : paid ? "🛵" : waiting ? "⏳" : "✖️"}
         </p>
         <h1 className="relative mt-3 font-display text-3xl font-bold tracking-tight">
-          {paid ? "Order placed!" : waiting ? "Waiting for your payment" : "This order was cancelled"}
+          {late ? "Your order" : paid ? "Order placed!" : waiting ? "Waiting for your payment" : "This order was cancelled"}
         </h1>
         <p className="relative mt-1 text-muted">
-          {paid ? `${store.shopName} is packing it. It usually reaches you in about 30 minutes.` : waiting ? "Pay on Cashfree's page and this page updates by itself." : "Nothing was charged."}
+          {late ? `From ${store.shopName}. It should have reached you by now.` : paid ? `${store.shopName} is packing it. It usually reaches you in about 30 minutes.` : waiting ? "Pay on Cashfree's page and this page updates by itself." : "Nothing was charged."}
         </p>
         {waiting && <WatchPayment slug={slug} orderId={order.id} payUrl={order.payUrl} totalPaise={order.totalPaise} />}
         {paid && (

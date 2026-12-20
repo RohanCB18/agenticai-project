@@ -16,6 +16,7 @@ import {
   HandCoins,
   PackageOpen,
   Plus,
+  Printer,
   QrCode,
   Search,
   X,
@@ -24,6 +25,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { BillPanel, type BillPanelLine } from "@/components/ui/bill-panel";
 import { button as kitButton, field } from "@/components/ui/kit";
 import { Confetti, NumberTicker } from "@/components/ui/motion";
+import { Receipt } from "@/components/ui/receipt";
 import {
   isWeighed,
   lineAmount,
@@ -31,6 +33,7 @@ import {
   quickQuantities,
   rupees,
 } from "@/lib/counter-bill";
+import { orderNumber } from "@/lib/order-tracking";
 import { cn } from "@/lib/utils";
 import { cancelBill, checkout, linkBarcode, saleStatus } from "./actions";
 
@@ -53,6 +56,9 @@ type Screen =
   | { kind: "upi"; saleId: string; totalPaise: number; qr: string; url: string }
   | {
       kind: "paid";
+      saleId: string;
+      at: string;
+      stamp: "PAID" | "UDHAAR";
       totalPaise: number;
       how: string;
       low: string[];
@@ -63,6 +69,14 @@ const button = kitButton({ variant: "secondary", size: "sm" });
 const primary = kitButton({ size: "lg", className: "rounded-xl" });
 const card = "rounded-2xl border border-line bg-surface shadow-card";
 const amount = (n: number) => Number(n.toFixed(3));
+const billTime = () =>
+  new Date().toLocaleString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "numeric",
+    month: "short",
+    hour: "numeric",
+    minute: "2-digit",
+  });
 
 /**
  * The counter: scan or tap what the customer buys, take the payment, and the bill takes it out of
@@ -70,9 +84,11 @@ const amount = (n: number) => Number(n.toFixed(3));
  * camera button reads codes with the phone's camera.
  */
 export function Till({
+  shopName,
   products,
   customers,
 }: {
+  shopName: string;
   products: TillProduct[];
   customers: TillCustomer[];
 }) {
@@ -204,6 +220,9 @@ export function Till({
         customers.find((c) => c.id === customerId)?.name ?? "the customer";
       setScreen({
         kind: "paid",
+        saleId: result.saleId,
+        at: billTime(),
+        stamp: method === "udhaar" ? "UDHAAR" : "PAID",
         totalPaise: result.totalPaise,
         how: method === "cash" ? "Cash received" : `Added to ${who}'s udhaar`,
         low: result.low,
@@ -246,6 +265,9 @@ export function Till({
       if (result.status === "paid") {
         setScreen({
           kind: "paid",
+          saleId: upiSale.saleId,
+          at: billTime(),
+          stamp: "PAID",
           totalPaise: upiSale.totalPaise,
           how: "Paid by UPI",
           low: result.low,
@@ -329,37 +351,61 @@ export function Till({
 
   if (screen.kind === "paid") {
     return (
-      <section
-        className={cn(
-          card,
-          "relative mx-auto flex w-full max-w-sm animate-rise flex-col items-center gap-3 p-8 text-center shadow-lift",
-        )}
-      >
-        <Confetti className="bottom-auto h-32" />
-        <span className="relative grid size-16 animate-pop place-items-center rounded-full bg-success-soft text-success">
-          <span className="absolute inset-0 animate-ping rounded-full bg-success/20 [animation-iteration-count:2]" />
-          <CheckCircle2 className="relative size-8" />
-        </span>
-        <p className="font-display text-4xl font-semibold tracking-tight tabular-nums">
-          {rupees(screen.totalPaise)}
-        </p>
-        <p className="text-muted">{screen.how}. Stock updated.</p>
-        {screen.low.length > 0 && (
-          <p className="rounded-xl bg-warn-soft px-3.5 py-2.5 text-left text-sm">
-            📦 Running low: {screen.low.join(", ")}.{" "}
-            {screen.asking
-              ? "Munshi is asking you on your chat app whether to restock."
-              : "Connect Telegram on the dashboard, and Munshi will ask you there whether to restock."}
-          </p>
-        )}
-        <button
-          className={cn(primary, "mt-2 w-full")}
-          onClick={newBill}
-          autoFocus
+      <div className="mx-auto grid w-full max-w-sm items-start gap-6 md:max-w-3xl md:grid-cols-2">
+        <section
+          className={cn(
+            card,
+            "relative flex animate-rise flex-col items-center gap-3 p-8 text-center shadow-lift md:sticky md:top-6",
+          )}
         >
-          <Plus className="size-5" /> New bill
-        </button>
-      </section>
+          {screen.stamp === "PAID" && <Confetti className="bottom-auto h-32" />}
+          <span className="relative grid size-16 animate-pop place-items-center rounded-full bg-success-soft text-success">
+            <span className="absolute inset-0 animate-ping rounded-full bg-success/20 [animation-iteration-count:2]" />
+            <CheckCircle2 className="relative size-8" />
+          </span>
+          <p className="font-display text-4xl font-semibold tracking-tight tabular-nums">
+            {rupees(screen.totalPaise)}
+          </p>
+          <p className="text-muted">{screen.how}. Stock updated.</p>
+          {screen.low.length > 0 && (
+            <p className="rounded-xl bg-warn-soft px-3.5 py-2.5 text-left text-sm">
+              📦 Running low: {screen.low.join(", ")}.{" "}
+              {screen.asking
+                ? "Munshi is asking you on your chat app whether to restock."
+                : "Connect Telegram on the dashboard, and Munshi will ask you there whether to restock."}
+            </p>
+          )}
+          <button
+            className={cn(primary, "mt-2 w-full")}
+            onClick={newBill}
+            autoFocus
+          >
+            <Plus className="size-5" /> New bill
+          </button>
+          <button
+            className={kitButton({
+              variant: "secondary",
+              size: "lg",
+              className: "w-full rounded-xl",
+            })}
+            onClick={() => window.print()}
+          >
+            <Printer className="size-5" /> Print receipt
+          </button>
+        </section>
+        <Receipt
+          storeName={shopName}
+          billNumber={orderNumber(screen.saleId)}
+          at={screen.at}
+          items={billLines.map((l) => ({
+            ...l,
+            pricePaise: l.pricePaise ?? 0,
+          }))}
+          totalPaise={screen.totalPaise}
+          stamp={screen.stamp}
+          how={screen.how}
+        />
+      </div>
     );
   }
 

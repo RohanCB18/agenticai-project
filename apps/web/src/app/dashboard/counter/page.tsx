@@ -41,7 +41,7 @@ async function Counter() {
   return (
     <>
       <PageHeader eyebrow="Counter" title={merchant.shopName} description="Scan or search, take the payment, and stock goes down by itself." />
-      <Till products={tillProducts} customers={tillCustomers} />
+      <Till shopName={merchant.shopName} products={tillProducts} customers={tillCustomers} />
     </>
   );
 }
