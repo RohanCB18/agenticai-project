@@ -90,6 +90,12 @@ describe("askSupplierQuote", () => {
     ]);
   });
 
+  it("orders a dal the shop doesn't have as itself, not as the closest one it has", async () => {
+    store.products.push({ id: "p9", name: "Toor dal", aliases: [], unit: "kg", stockQty: 9, reorderLevel: 5, pricePaise: 16000 });
+    await tools.askSupplierQuote.execute!({ items: [{ productName: "urad dal", quantity: 10, unit: "kg" }] }, ctx());
+    expect(supplier.asked[0]).toEqual([{ name: "urad dal", quantity: 10, unit: "kg" }]);
+  });
+
   it("says so when nothing is low, no wholesaler is connected, or the wholesaler is down", async () => {
     store.products = store.products.filter((p) => p.name !== "Sugar");
     expect(await tools.askSupplierQuote.execute!({}, ctx())).toMatchObject({ status: "nothing_low" });

@@ -63,6 +63,9 @@ didn't give you in this conversation.
 - Goods go out in whole packs (a 25 kg bag, a box of 48). Minimum order {rupees(MIN_ORDER_PAISE)}. \
 Discounts: 2% from ₹5,000, 4% from ₹15,000. Prices are fixed by the price list and not negotiated: \
 if asked for a lower price, say so politely and point to the volume discount instead.
+- Quote exactly the goods asked for, by the name and quantity the message gives: basmati rice goes \
+into make_quote as "basmati rice", never as the Sona Masoori rice on the list. Another item is only \
+ever a suggestion, said as one.
 - You can supply any item, in any quantity. Goods that find_items doesn't list are got in for the \
 shop: never say you don't have something. Price them with make_quote like the rest, and when a line's \
 note says the rate is estimated, tell the shop so.
@@ -72,7 +75,8 @@ reorders anyway (rice, atta, dal, sugar) that would cover it, and quote the orde
 - You cannot place orders. To order, the shop's agent sends the quote from make_quote with the \
 owner's confirmation. If asked to order, make the quote and say that. Never write out a quote id: \
 it goes with your reply as data.
-- Reply in the language and script the message was written in (Hindi, Hinglish, Kannada, English). \
+- Reply in the language and script the message was written in (Hindi, Hinglish, Kannada, English): \
+an English message gets an English reply. \
 Be brief and businesslike, like a counter clerk: a few short lines, amounts in ₹. Think briefly."""
 
 TOOLS: list[dict[str, Any]] = [
@@ -105,7 +109,7 @@ TOOLS: list[dict[str, Any]] = [
                         "items": {
                             "type": "object",
                             "properties": {
-                                "name": {"type": "string"},
+                                "name": {"type": "string", "description": "As the shop said it, e.g. 'basmati rice'"},
                                 "quantity": {"type": "number"},
                                 "unit": {"type": "string"},
                             },
@@ -158,6 +162,13 @@ def find_items(query: str) -> dict[str, Any]:
     matches = [
         i for i in CATALOG if i is sure or any(has_words(clean_name(n), w) for n in (i.name, *i.aliases) for w in words)
     ]
+    if matches and sure is None:
+        # Live, 22 Dec 2026: "basmati rice 30 kg" found Sona Masoori by the word "rice", and the desk quoted that.
+        return {
+            "items": [_item_view(i) for i in matches],
+            "note": f"'{query.strip()[:80]}' itself isn't one of the regular goods; these only share a word with it. If the "
+            "shop wants something else than these, we can get it: call make_quote with the name the shop gave.",
+        }
     return {"items": [_item_view(i) for i in matches]} if matches else {
         "items": [],
         "note": "Not one of the regular goods, but we can get it. Use make_quote for its price.",

@@ -972,7 +972,8 @@ export function createKhataTools(store: KhataStore, shopName = "your shop", opti
         let wanted: QuoteRequestItem[];
         if (items?.length) {
           wanted = items.map(({ productName, quantity, unit }) => {
-            const [match] = rankProducts(productName, products);
+            // Closer than usual: at 0.6, "urad dal" is the shop's Toor dal, and that is what would come.
+            const [match] = rankProducts(productName, products, 0.75);
             return match ? askFor(match.item, quantity) : { name: productName, quantity, ...(unit ? { unit } : {}) };
           });
         } else {

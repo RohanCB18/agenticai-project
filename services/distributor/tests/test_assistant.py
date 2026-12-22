@@ -37,6 +37,13 @@ def test_finding_goods_by_local_names_and_kinds():
     assert "we can get it" in find_items("basmati")["note"]
 
 
+def test_goods_that_only_share_a_word_are_marked_as_something_else():
+    found = find_items("basmati rice")
+    assert [i["name"] for i in found["items"]] == ["Sona Masoori Rice"]
+    assert "'basmati rice' itself isn't one of the regular goods" in found["note"]
+    assert "note" not in find_items("rice")
+
+
 def test_finding_goods_named_in_kannada_or_hindi_script():
     # Live, 6 Dec 2026: a Kannada question had the desk search "ಪೋಹಾ", find nothing, and tell the
     # shop it didn't stock poha, minutes after delivering 20 kg of it.
