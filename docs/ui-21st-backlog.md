@@ -19,12 +19,12 @@ Ids are 21st.dev component ids (search results, 2026-12-05). Prefer components t
 | 3 | Counter | Receipt Checkout (49034) | The "paid" screen as a printed receipt | done (2026-12-20) |
 | 4 | Products & GST | Sortable Table (23561) | Stock table whose rows animate when sorted | todo |
 | 4 | Everywhere | Empty State (27575) | Shared animated empty state in the kit | todo |
-| 5 | Landing | Bento Grid (47373) | "What Munshi does" bento of features | todo |
-| 5 | Landing | Testimonials Marquee (31653) | Shop-owner quotes scrolling in two rows | todo |
+| 5 | Landing | Bento Grid (47373) | "What Munshi does" bento of features | skipped (redesign) |
+| 5 | Landing | Testimonials Marquee (31653) | Shop-owner quotes scrolling in two rows | skipped (redesign) |
 | 6 | Welcome | Onboarding Stepper (47854) | Welcome page as a 3-step setup (shop, language, first customer) | todo |
 | 6 | Chat | Chat Messages (20129) | Message bubbles and typing indicator | todo |
 | 7 | Suppliers | Bento Card Payment (46789) | Supplier payment lifecycle card with stepper and status chips | todo |
-| 7 | Settings | Animated Tabs (24930) | Settings split into tabs (Sign-in, API tokens, Shop) | todo |
+| 7 | Settings | Animated Tabs (24930) | Settings split into tabs (Sign-in, API tokens, Shop) | skipped (redesign) |
 
 Stop when this table is done, or earlier if the pages look finished: the job deletes itself.
 
@@ -37,3 +37,7 @@ Stop when this table is done, or earlier if the pages look finished: the job del
 - Downloading needs no script: the 21st connector's `find` with an `id` returns the code (2 a day).
 - The order tracker only shows what Munshi knows (placed, paid, the usual 30 minutes). Real packed / out for delivery
   steps need the shop to mark them first.
+- 22 Dec redesign: the look is a khata, not the indigo theme. Red cloth spine (`bahi-cloth`), white pages, blue ink for
+  actions, marigold for the brand, Anek type, one light theme. Components from here on must fit it: no gradients, glows,
+  tracked-out capitals or fade-up entrances. Check pages at 1080 x 486, the owner's laptop, first.
+- The bento (47373), testimonials (31653) and animated tabs (24930) no longer suit the redesigned pages; skip them.

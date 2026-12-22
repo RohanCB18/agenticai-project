@@ -1,20 +1,22 @@
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { ArrowUpRight, Banknote, Truck } from "lucide-react";
+import { ArrowUpRight, Banknote, Clock, Truck } from "lucide-react";
 import { formatINR } from "@munshi/db";
 import { Badge, Card, CardHeader, EmptyState, Loading, PageHeader, button } from "@/components/ui/kit";
 import { Stagger, StaggerItem } from "@/components/ui/motion";
 import { getCurrentMerchant } from "@/lib/auth";
 import { payoutsConfigured } from "@/lib/cashfree-payouts";
+import { createSupabaseKhataStore } from "@/lib/khata-store";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { maskedAccount, reconcilePayouts } from "@/lib/supplier-payouts";
+import { AskButton } from "../ask-button";
 import { stopPayouts } from "./actions";
 import { PayoutAccountForm } from "./payout-account-form";
 
 export default function SuppliersPage() {
   return (
-    <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-8 px-4 py-8 sm:px-8 sm:py-10">
+    <main className="mx-auto flex w-full max-w-[1100px] flex-1 flex-col gap-4 px-4 py-4 sm:px-6">
       <Suspense fallback={<Loading>Opening your suppliers…</Loading>}>
         <Suppliers />
       </Suspense>
@@ -49,6 +51,13 @@ async function Suppliers() {
       .order("created_at", { ascending: false })
       .limit(10),
   ]);
+
+  // Orders the shop hasn't paid for: without them, a list of payments reads as if an order were missing.
+  const store = createSupabaseKhataStore(supabase, merchant.id, { source: "chat", actor: "owner" });
+  const unpaid = (await Promise.all((suppliers ?? []).map(async (s) => (await store.unpaidSupplierOrders(s.name)).map((o) => ({ ...o, supplier: s.name })))))
+    .flat()
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const unpaidTotal = unpaid.reduce((sum, o) => sum + o.totalPaise, 0);
 
   return (
     <>
@@ -98,6 +107,30 @@ async function Suppliers() {
           </div>
         )}
       </Card>
+
+      {unpaid.length > 0 && (
+        <Card>
+          <CardHeader icon={<Clock />} title={`${formatINR(unpaidTotal)} to pay`} description={`${unpaid.length} order${unpaid.length === 1 ? "" : "s"} not paid yet`} />
+          <ul className="divide-y divide-line border-t border-line">
+            {unpaid.slice(0, 10).map((o) => (
+              <li key={o.id} className="flex flex-wrap items-center justify-between gap-4 px-5 py-3">
+                <div>
+                  <p className="font-medium">{o.supplier}</p>
+                  <p className="text-sm text-muted">
+                    {new Date(o.createdAt).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" })}, order {o.orderRef}
+                  </p>
+                </div>
+                <div className="flex items-center gap-4">
+                  <span className="text-lg font-semibold tabular-nums">{formatINR(o.totalPaise)}</span>
+                  <AskButton ask={`${o.supplier} ko ${o.totalPaise / 100} rupaye payment kar do`} className={button({ size: "sm" })}>
+                    Pay
+                  </AskButton>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
 
       {payouts && payouts.length > 0 && (
         <Card className="animate-rise [animation-delay:160ms]">

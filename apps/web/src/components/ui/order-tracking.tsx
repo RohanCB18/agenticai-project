@@ -9,6 +9,7 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Check, Copy } from "lucide-react";
+import { GoodsPicture } from "@/components/ui/goods-picture";
 import { cn } from "@/lib/utils";
 
 export type TrackingStep = { label: string; detail: string; time: string };
@@ -17,7 +18,7 @@ export interface OrderTrackingProps {
   orderNumber: string;
   placedOn: string;
   total: string;
-  products: { name: string; emoji: string }[];
+  products: { name: string }[];
   steps: TrackingStep[];
   /** The step under way; those before it are done. */
   current: number;
@@ -84,7 +85,7 @@ export function OrderTracking({ orderNumber, placedOn, total, products, steps, c
                 style={{ zIndex: 3 - i }}
                 className="relative grid size-10 place-items-center rounded-xl bg-accent-soft text-lg ring-2 ring-paper"
               >
-                {p.emoji}
+                <GoodsPicture name={p.name} size={28} />
               </span>
             ))}
           </div>

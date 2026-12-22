@@ -6,7 +6,6 @@ import { Banknote, CheckCircle2, MapPin, ShoppingBag } from "lucide-react";
 import { rupees } from "@/lib/counter-bill";
 import { afterSaleRecorded, openStore, orderForBuyer } from "@/lib/online-shop";
 import { orderNumber, trackOrder } from "@/lib/order-tracking";
-import { aisleOf } from "@/lib/shop";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { Confetti } from "@/components/ui/motion";
 import { OrderTracking } from "@/components/ui/order-tracking";
@@ -59,10 +58,6 @@ async function Order({ params }: { params: PageProps<"/shop/[slug]/order/[id]">[
   return (
     <>
       <section className="relative animate-rise overflow-hidden rounded-3xl border border-line bg-surface p-6 text-center shadow-lift">
-        <div
-          aria-hidden
-          className={cn("pointer-events-none absolute -top-24 left-1/2 size-72 -translate-x-1/2 rounded-full blur-3xl", paid ? "bg-success/20" : waiting ? "bg-accent/20" : "bg-danger/15")}
-        />
         {paid && !late && <Confetti className="bottom-auto h-40" />}
         <p className={cn("relative text-6xl", paid ? "animate-float" : waiting ? "animate-pulse" : "")} aria-hidden>
           {late ? "🧺" : paid ? "🛵" : waiting ? "⏳" : "✖️"}
@@ -88,7 +83,7 @@ async function Order({ params }: { params: PageProps<"/shop/[slug]/order/[id]">[
           orderNumber={orderNumber(order.id)}
           placedOn={`Placed ${placedAt}`}
           total={rupees(order.totalPaise)}
-          products={order.items.map((item) => ({ name: item.name, emoji: aisleOf(item.name).emoji }))}
+          products={order.items.map((item) => ({ name: item.name }))}
           {...tracking}
         />
       )}

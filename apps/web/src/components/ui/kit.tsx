@@ -9,9 +9,9 @@ type Size = "sm" | "md" | "lg";
 
 const VARIANTS: Record<Variant, string> = {
   primary:
-    "shine bg-accent text-on-accent shadow-glow hover:-translate-y-px hover:brightness-110 [background-image:linear-gradient(180deg,rgb(255_255_255/0.14),transparent)]",
+    "bg-accent text-on-accent shadow-glow hover:bg-[color-mix(in_oklab,var(--accent)_86%,black)]",
   secondary:
-    "border border-line bg-surface text-ink shadow-card hover:border-accent/50 hover:bg-accent-soft/40",
+    "border border-line bg-surface text-ink shadow-card hover:border-accent/60 hover:text-accent",
   ghost: "text-muted hover:bg-accent-soft/60 hover:text-ink",
   danger: "bg-danger text-white hover:brightness-110",
 };
@@ -97,21 +97,14 @@ export function PageHeader({
   actions?: ReactNode;
 }) {
   return (
-    <header className="flex animate-rise flex-wrap items-end justify-between gap-4">
+    <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
       <div className="min-w-0">
-        <p className="text-xs font-semibold tracking-[0.14em] text-accent uppercase">
-          {eyebrow}
-        </p>
-        <h1 className="mt-1 font-display text-3xl font-semibold tracking-tight text-balance sm:text-4xl">
-          {title}
+        <h1 className="font-display text-2xl leading-tight font-semibold">
+          {eyebrow} <span className="font-normal text-muted">{title}</span>
         </h1>
-        {description && (
-          <p className="mt-2 max-w-2xl text-muted">{description}</p>
-        )}
+        {description && <p className="mt-0.5 max-w-[75ch] text-[15px] leading-snug text-muted">{description}</p>}
       </div>
-      {actions && (
-        <div className="flex flex-wrap items-center gap-2">{actions}</div>
-      )}
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </header>
   );
 }
@@ -287,25 +280,8 @@ export function Loading({ children }: { children: ReactNode }) {
 
 export function Logo({ className }: { className?: string }) {
   return (
-    <span
-      className={cn(
-        "grid size-8 place-items-center rounded-xl bg-accent text-on-accent shadow-glow [background-image:linear-gradient(135deg,var(--accent),var(--accent-2))]",
-        className,
-      )}
-    >
-      <svg
-        viewBox="0 0 24 24"
-        className="size-[18px]"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden
-      >
-        <path d="M4 19V6a2 2 0 0 1 2-2h12v15H6a2 2 0 0 0-2 2" />
-        <path d="M8 8h6M8 12h4" />
-      </svg>
+    <span aria-hidden className={cn("grid size-9 place-items-center rounded-lg bg-marigold text-xl leading-none font-bold text-bahi-deep", className)}>
+      म
     </span>
   );
 }

@@ -7,9 +7,9 @@ import { Chat } from "./chat";
 
 export default function ChatPage() {
   return (
-    <main className="mx-auto flex h-[calc(100dvh-3.5rem)] w-full max-w-3xl flex-col px-4 sm:px-6 md:h-dvh">
-      <header className="flex items-center gap-3 border-b border-line py-4">
-        <span className="relative grid size-10 shrink-0 place-items-center rounded-2xl text-white shadow-glow [background-image:linear-gradient(135deg,var(--accent),var(--accent-2))]">
+    <main className="mx-auto flex h-[calc(100dvh-7.5rem)] w-full max-w-3xl flex-col px-4 sm:px-6 md:h-dvh">
+      <header className="flex items-center gap-3 border-b border-line py-3">
+        <span className="relative grid size-10 shrink-0 place-items-center rounded-lg bg-marigold text-bahi-deep">
           <span className="font-display text-lg font-semibold">म</span>
           <span className="absolute -right-0.5 -bottom-0.5 size-3 rounded-full border-2 border-paper bg-success" />
         </span>

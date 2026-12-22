@@ -1,92 +1,26 @@
 "use client";
 
-// Munshi's motion pieces, in the spirit of 21st.dev / Magic UI: a number ticker, scroll reveals,
+// Munshi's motion pieces, in the spirit of 21st.dev / Magic UI: rolling figures, scroll reveals,
 // staggered lists, a card spotlight that follows the pointer, and a confetti burst.
 
-import { animate, motion, useInView, useReducedMotion, type Variants } from "motion/react";
-import { type ComponentProps, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import NumberFlow from "@number-flow/react";
+import { motion, useReducedMotion, type Variants } from "motion/react";
+import { type ComponentProps, type ReactNode, useEffect, useMemo } from "react";
 import { cn } from "@/lib/utils";
 
-const inr = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2, minimumFractionDigits: 0 });
-const inrWhole = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
-const whole = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 });
+const INR = { style: "currency", currency: "INR", minimumFractionDigits: 0, maximumFractionDigits: 2 } as const;
 
 /**
- * Counts up to a value when it scrolls into view, and from the old value to the new one when it changes.
- * `inr` takes paise and shows rupees, like formatINR; `number` shows a whole number.
+ * A figure whose digits roll to the new value when it changes (NumberFlow, MIT). `inr` takes paise
+ * and shows rupees. The first paint already shows the right figure.
  */
-export function NumberTicker({
-  value,
-  kind = "number",
-  duration = 1.1,
-  format,
-  className,
-}: {
-  value: number;
-  kind?: "inr" | "number";
-  duration?: number;
-  /** How the final figure is written (client callers only), e.g. the counter's own rupees(). */
-  format?: (v: number) => string;
-  className?: string;
-}) {
-  const ref = useRef<HTMLSpanElement>(null);
-  const inView = useInView(ref, { once: true, margin: "-40px" });
-  const reduce = useReducedMotion();
-  const shown = useRef<number | null>(null);
-  const final = (v: number) => (format ? format(v) : kind === "inr" ? inr.format(v / 100) : whole.format(v));
-  const during = (v: number) => (kind === "inr" ? inrWhole.format(v / 100) : whole.format(v));
-
-  // Before the first paint, start from zero, so the count-up doesn't flash the final figure first.
-  useLayoutEffect(() => {
-    if (reduce || shown.current !== null || !ref.current) return;
-    ref.current.textContent = during(0);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || !inView) return;
-    if (reduce) {
-      el.textContent = final(value);
-      shown.current = value;
-      return;
-    }
-    const from = shown.current ?? 0;
-    const controls = animate(from, value, {
-      duration: shown.current === null ? duration : 0.45,
-      ease: [0.16, 1, 0.3, 1],
-      onUpdate: (v) => {
-        el.textContent = during(v);
-      },
-      onComplete: () => {
-        el.textContent = final(value);
-      },
-    });
-    shown.current = value;
-    return () => controls.stop();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value, inView, reduce]);
-
-  return (
-    <span ref={ref} className={cn("tabular-nums", className)}>
-      {final(value)}
-    </span>
-  );
+export function NumberTicker({ value, kind = "number", className }: { value: number; kind?: "inr" | "number"; className?: string }) {
+  return <NumberFlow value={kind === "inr" ? value / 100 : value} locales="en-IN" format={kind === "inr" ? INR : { maximumFractionDigits: 0 }} className={cn("tabular-nums", className)} />;
 }
 
-/** Fades and lifts its children into place the first time they scroll into view. */
-export function Reveal({ children, delay = 0, y = 18, className }: { children: ReactNode; delay?: number; y?: number; className?: string }) {
-  return (
-    <motion.div
-      className={className}
-      initial={{ opacity: 0, y, filter: "blur(6px)" }}
-      whileInView={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-      viewport={{ once: true, margin: "-60px" }}
-      transition={{ duration: 0.6, delay, ease: [0.16, 1, 0.3, 1] }}
-    >
-      {children}
-    </motion.div>
-  );
+/** A plain block. It once blurred its children in on scroll, which kept people waiting for goods. */
+export function Reveal({ children, className }: { children: ReactNode; delay?: number; y?: number; className?: string }) {
+  return <div className={className}>{children}</div>;
 }
 
 const list: Variants = { hidden: {}, show: { transition: { staggerChildren: 0.06, delayChildren: 0.05 } } };
@@ -135,7 +69,7 @@ export function SpotlightTracker() {
 /** Enters each page with a short fade and lift (used by route templates). */
 export function PageTransition({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <motion.div className={className} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}>
+    <motion.div className={className} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.18 }}>
       {children}
     </motion.div>
   );

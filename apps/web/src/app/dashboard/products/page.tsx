@@ -8,7 +8,7 @@ import { createClient } from "@/lib/supabase/server";
 
 export default function ProductsPage() {
   return (
-    <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-8 px-4 py-8 sm:px-8 sm:py-10">
+    <main className="mx-auto flex w-full max-w-[1100px] flex-1 flex-col gap-4 px-4 py-4 sm:px-6">
       <Suspense fallback={<Loading>Opening your products…</Loading>}>
         <Products />
       </Suspense>

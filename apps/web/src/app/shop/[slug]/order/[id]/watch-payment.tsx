@@ -24,7 +24,7 @@ export function WatchPayment({ slug, orderId, payUrl, totalPaise }: { slug: stri
   return (
     <a
       href={payUrl}
-      className="relative mt-5 inline-block rounded-2xl bg-accent px-6 py-3.5 font-bold text-on-accent shadow-glow transition-[filter] [background-image:linear-gradient(135deg,var(--accent),var(--accent-2))] hover:brightness-110"
+      className="relative mt-5 inline-block rounded-2xl bg-accent px-6 py-3.5 font-bold text-on-accent shadow-glow transition-[filter] hover:brightness-110"
     >
       Pay {rupees(totalPaise)} by UPI
     </a>

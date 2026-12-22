@@ -11,17 +11,17 @@ type Bubble =
   | { from: "munshi"; text: string; ask?: boolean }
   | { from: "receipt"; text: string };
 
-// Three short conversations, played in turn: udhaar by voice, a restock with one "haan", a balance in Kannada.
+// Three short conversations, played in turn: a restock with one "haan", udhaar by voice, a balance in Kannada.
 const SCRIPTS: Bubble[][] = [
-  [
-    { from: "owner", text: "Ramesh ne 450 ka saaman liya", voice: true },
-    { from: "munshi", text: "Likh diya. Ramesh ko ab ₹1,250 dene hain." },
-    { from: "receipt", text: "₹450 udhaar · Ramesh" },
-  ],
   [
     { from: "munshi", text: "Toor dal khatam hone wala hai. Sharma Traders: 10 kg, ₹1,140. Order karun?", ask: true },
     { from: "owner", text: "haan" },
     { from: "receipt", text: "Ordered and paid · kal 11 baje aayega" },
+  ],
+  [
+    { from: "owner", text: "Ramesh ne 450 ka saaman liya", voice: true },
+    { from: "munshi", text: "Likh diya. Ramesh ko ab ₹1,250 dene hain." },
+    { from: "receipt", text: "₹450 udhaar · Ramesh" },
   ],
   [
     { from: "owner", text: "ಫಾತಿಮಾ ಎಷ್ಟು ಬಾಕಿ ಇದೆ?", voice: true },
@@ -63,11 +63,10 @@ export function LiveDemo() {
 
   return (
     <div ref={box} className="relative mx-auto w-full max-w-[340px]">
-      <div aria-hidden className="absolute -inset-10 -z-10 rounded-full bg-accent/20 blur-3xl" />
-      <div className="border-beam rounded-[2.5rem] border border-line bg-surface p-2.5 shadow-lift">
-        <div className="flex h-[460px] flex-col overflow-hidden rounded-[2rem] bg-paper">
+      <div className="rounded-[2.25rem] bg-ink p-2 shadow-lift">
+        <div className="flex h-[430px] flex-col overflow-hidden rounded-[1.8rem] bg-paper">
           <div className="flex items-center gap-2.5 border-b border-line bg-surface px-4 py-3">
-            <span className="relative grid size-9 place-items-center rounded-xl text-sm font-semibold text-white [background-image:linear-gradient(135deg,var(--accent),var(--accent-2))]">
+            <span className="relative grid size-9 place-items-center rounded-lg bg-marigold text-base font-bold text-bahi-deep">
               म
               <span className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full border-2 border-surface bg-success" />
             </span>
@@ -76,7 +75,7 @@ export function LiveDemo() {
               <p className="text-xs text-success">{typing ? "typing…" : "online"}</p>
             </div>
           </div>
-          <div className="flex flex-1 flex-col justify-end gap-2 p-3 text-sm">
+          <div className="flex flex-1 flex-col justify-end gap-2 p-3 text-[15px] leading-snug">
             <AnimatePresence mode="popLayout" initial={false}>
               {bubbles.map((b, i) => (
                 <motion.div
@@ -140,11 +139,6 @@ export function LiveDemo() {
             </span>
           </div>
         </div>
-      </div>
-      <div className="mt-5 flex justify-center gap-1.5">
-        {SCRIPTS.map((_, i) => (
-          <span key={i} className={cn("h-1.5 rounded-full transition-all duration-500", i === script ? "w-6 bg-accent" : "w-1.5 bg-line")} />
-        ))}
       </div>
     </div>
   );

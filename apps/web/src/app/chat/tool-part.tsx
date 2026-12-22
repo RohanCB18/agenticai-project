@@ -63,8 +63,8 @@ export function ToolPart({ part, onDecision }: { part: Part; onDecision: Decide 
 
   if (part.state === "approval-requested" && !part.approval.isAutomatic && name === "placeSupplierOrder") {
     return (
-      <div className="border-beam relative flex max-w-sm animate-rise flex-col gap-3 overflow-hidden rounded-2xl border border-accent/40 bg-surface p-4 shadow-lift ring-4 ring-accent/10">
-        <p className="flex items-center gap-2 text-xs font-semibold tracking-[0.12em] text-accent uppercase"><span className="size-2 animate-pulse rounded-full bg-accent" />Needs your OK</p>
+      <div className="relative flex max-w-sm animate-rise flex-col gap-3 overflow-hidden rounded-2xl border border-accent/40 bg-surface p-4 shadow-lift ring-4 ring-accent/10">
+        <p className="flex items-center gap-2 text-sm font-semibold text-accent"><span className="size-2 animate-pulse rounded-full bg-accent" />Needs your OK</p>
         <p>Order the quote above from the wholesaler? You pay on delivery.</p>
         <div className="flex gap-2">
           <button onClick={() => onDecision({ id: part.approval.id, approved: true })} className={button({ className: "flex-1" })}>
@@ -84,8 +84,8 @@ export function ToolPart({ part, onDecision }: { part: Part; onDecision: Decide 
   if (part.state === "approval-requested" && !part.approval.isAutomatic && name === "paySupplier") {
     const input = part.input as { supplierName?: string; amount?: number };
     return (
-      <div className="border-beam relative flex max-w-sm animate-rise flex-col gap-3 overflow-hidden rounded-2xl border border-accent/40 bg-surface p-4 shadow-lift ring-4 ring-accent/10">
-        <p className="flex items-center gap-2 text-xs font-semibold tracking-[0.12em] text-accent uppercase"><span className="size-2 animate-pulse rounded-full bg-accent" />Needs your OK</p>
+      <div className="relative flex max-w-sm animate-rise flex-col gap-3 overflow-hidden rounded-2xl border border-accent/40 bg-surface p-4 shadow-lift ring-4 ring-accent/10">
+        <p className="flex items-center gap-2 text-sm font-semibold text-accent"><span className="size-2 animate-pulse rounded-full bg-accent" />Needs your OK</p>
         <p>
           Pay <strong>{input.supplierName}</strong> <strong>₹{input.amount?.toLocaleString("en-IN")}</strong>? Munshi makes a Cashfree payment page for you to pay,
           and Cashfree sends the money on.
@@ -108,8 +108,8 @@ export function ToolPart({ part, onDecision }: { part: Part; onDecision: Decide 
   if (part.state === "approval-requested" && !part.approval.isAutomatic) {
     const input = part.input as { customerName?: string; amount?: number };
     return (
-      <div className="border-beam relative flex max-w-sm animate-rise flex-col gap-3 overflow-hidden rounded-2xl border border-accent/40 bg-surface p-4 shadow-lift ring-4 ring-accent/10">
-        <p className="flex items-center gap-2 text-xs font-semibold tracking-[0.12em] text-accent uppercase"><span className="size-2 animate-pulse rounded-full bg-accent" />Needs your OK</p>
+      <div className="relative flex max-w-sm animate-rise flex-col gap-3 overflow-hidden rounded-2xl border border-accent/40 bg-surface p-4 shadow-lift ring-4 ring-accent/10">
+        <p className="flex items-center gap-2 text-sm font-semibold text-accent"><span className="size-2 animate-pulse rounded-full bg-accent" />Needs your OK</p>
         <p>
           Send <strong>{input.customerName}</strong> a UPI link for{" "}
           {/* The amount the server worked out (the full balance when none was said), not the model's words. */}
@@ -150,7 +150,7 @@ export function ToolPart({ part, onDecision }: { part: Part; onDecision: Decide 
   if (body == null) return null;
   return (
     <div className="max-w-sm rounded-2xl border border-line bg-surface px-4 py-3.5 text-sm shadow-card">
-      <p className="mb-2 text-[11px] font-semibold tracking-[0.12em] text-accent uppercase">{label}</p>
+      <p className="mb-2 text-sm font-semibold text-accent">{label}</p>
       {body}
     </div>
   );

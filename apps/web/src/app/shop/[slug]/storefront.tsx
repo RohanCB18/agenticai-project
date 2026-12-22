@@ -17,12 +17,12 @@ import {
   Package,
   Search,
   ShoppingCart,
-  Truck,
   X,
   Zap,
 } from "lucide-react";
 import { AnimatePresence, motion, useDragControls } from "motion/react";
 import { NumberTicker, Reveal } from "@/components/ui/motion";
+import { GoodsPicture } from "@/components/ui/goods-picture";
 import { ProductCard } from "@/components/ui/product-card";
 import { rupees } from "@/lib/counter-bill";
 import type { StoreProduct } from "@/lib/online-shop";
@@ -195,11 +195,11 @@ export function Storefront({
         <div className="mx-auto flex w-full max-w-6xl flex-col gap-3 px-4 pt-3 pb-2">
           <div className="flex items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
-              <span className="grid size-11 shrink-0 place-items-center rounded-2xl font-display text-lg font-bold text-white shadow-glow [background-image:linear-gradient(135deg,var(--accent),var(--accent-2))]">
+              <span className="grid size-11 shrink-0 place-items-center rounded-lg bg-marigold font-display text-xl font-bold text-bahi-deep">
                 {[...shopName][0]?.toUpperCase()}
               </span>
               <div className="min-w-0">
-                <p className="flex items-center gap-1 text-xs font-bold tracking-wider text-accent uppercase">
+                <p className="flex items-center gap-1 text-sm font-medium text-bahi">
                   <Zap className="size-3.5 fill-current" /> Delivery in about 30
                   minutes
                 </p>
@@ -237,7 +237,7 @@ export function Storefront({
             />
           </label>
           <nav
-            className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none]"
+            className="-mx-4 no-scrollbar flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none]"
             aria-label="Aisles"
           >
             {[{ id: "all", name: "All", emoji: "✨" }, ...aisles].map((a) => (
@@ -288,34 +288,31 @@ export function Storefront({
         )}
 
         {!q && aisle === "all" && (
-          <section className="relative mb-8 overflow-hidden rounded-3xl bg-[#14121f] text-white">
-            <div
-              aria-hidden
-              className="pointer-events-none absolute -top-24 -left-16 size-72 rounded-full bg-[#6b5fca]/60 blur-3xl"
-            />
-            <div
-              aria-hidden
-              className="pointer-events-none absolute -right-10 -bottom-24 size-72 rounded-full bg-amber-400/30 blur-3xl"
-            />
-            <div className="relative flex items-center justify-between gap-4 p-6 sm:p-8">
-              <div>
-                <p className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-xs font-medium backdrop-blur">
-                  <Truck className="size-3.5" /> Free delivery
-                </p>
-                <p className="mt-3 font-display text-3xl leading-tight font-bold tracking-tight sm:text-4xl">
+          <section className="bahi-cloth-flat mb-6 overflow-hidden rounded-2xl text-white">
+            <div className="flex items-end justify-between gap-4 px-5 sm:px-7">
+              <div className="py-5 sm:py-6">
+                <p className="font-display text-3xl leading-tight font-bold sm:text-4xl">
                   Your store, at your door
                 </p>
-                <p className="mt-1.5 text-sm text-white/70">
-                  Straight from the shelves of {shopName} · Pay by UPI or cash
+                <p className="mt-1 text-lg leading-snug text-white/90">
+                  Free delivery. Pay by UPI or cash.
                 </p>
               </div>
-              <p
-                className="hidden animate-float text-7xl drop-shadow-2xl sm:block"
+              <div
+                className="hidden shrink-0 items-end sm:flex"
                 aria-hidden
               >
-                🛵
-              </p>
+                {products.slice(0, 4).map((p) => (
+                  <GoodsPicture
+                    key={p.id}
+                    name={p.name}
+                    size={84}
+                    className="-ml-3"
+                  />
+                ))}
+              </div>
             </div>
+            <div aria-hidden className="h-2 bg-[#c98a4b]" />
           </section>
         )}
 
@@ -367,7 +364,7 @@ export function Storefront({
             <button
               type="button"
               onClick={() => setOpen(true)}
-              className="mx-auto flex w-full max-w-md items-center justify-between rounded-2xl bg-accent px-4 py-3.5 text-on-accent shadow-glow [background-image:linear-gradient(135deg,var(--accent),var(--accent-2))]"
+              className="mx-auto flex w-full max-w-md items-center justify-between rounded-2xl bg-accent px-4 py-3.5 text-on-accent shadow-glow"
             >
               <span className="flex flex-col items-start leading-tight">
                 <span className="text-xs opacity-90">
@@ -375,7 +372,7 @@ export function Storefront({
                 </span>
                 <NumberTicker
                   value={totalPaise}
-                  format={rupees}
+                  kind="inr"
                   className="text-lg font-bold"
                 />
               </span>
@@ -460,9 +457,7 @@ function ShelfItem({
       step={stepLabel(product.unit)}
       price={rupees(product.pricePaise * orderStep(product.unit))}
       media={
-        <span className="text-5xl sm:text-6xl" aria-hidden>
-          {product.emoji}
-        </span>
+        <GoodsPicture name={product.name} size={88} />
       }
       mediaStyle={tint(product.aisle)}
       stock={
@@ -717,7 +712,7 @@ function CartSheet({
                       style={tint(product.aisle)}
                       aria-hidden
                     >
-                      {product.emoji}
+                      <GoodsPicture name={product.name} size={36} />
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="line-clamp-2 text-sm font-medium leading-tight">
@@ -857,7 +852,7 @@ function CartSheet({
           <button
             type="submit"
             disabled={pending || tooBig || lines.length === 0}
-            className="flex w-full items-center justify-between rounded-2xl bg-accent px-5 py-4 font-bold text-on-accent shadow-glow transition-[filter,transform] [background-image:linear-gradient(135deg,var(--accent),var(--accent-2))] hover:brightness-110 active:scale-[0.99] disabled:opacity-50"
+            className="flex w-full items-center justify-between rounded-2xl bg-accent px-5 py-4 font-bold text-on-accent shadow-glow transition-[filter,transform] hover:brightness-110 active:scale-[0.99] disabled:opacity-50"
           >
             <span className="tabular-nums">{rupees(totalPaise)}</span>
             <span>

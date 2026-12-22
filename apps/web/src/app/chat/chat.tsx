@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { Alert } from "@/components/ui/kit";
 import { Stagger, StaggerItem, Waveform } from "@/components/ui/motion";
+import { ASK_KEY } from "@/components/command-menu";
 import { cn } from "@/lib/utils";
 import { startNewChat } from "./actions";
 import { footerFor, ReplyFooterView } from "./reply-footer";
@@ -41,6 +42,14 @@ export function Chat({
   initialMessages?: KhataUIMessage[];
 }) {
   const [input, setInput] = useState("");
+  // A question from the Ctrl+K menu or the dashboard waits here for the owner to press send.
+  useEffect(() => {
+    const asked = window.sessionStorage?.getItem(ASK_KEY);
+    if (!asked) return;
+    window.sessionStorage.removeItem(ASK_KEY);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- sessionStorage is only there in the browser
+    setInput(asked);
+  }, []);
   const bottomRef = useRef<HTMLDivElement>(null);
   // Set while the owner is talking rather than typing: replies are spoken back in this language.
   const voiceLanguage = useRef<string | null | undefined>(undefined);
@@ -182,7 +191,7 @@ export function Chat({
             }
           >
             {message.role === "assistant" && (
-              <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-xl text-sm font-semibold text-white [background-image:linear-gradient(135deg,var(--accent),var(--accent-2))]">
+              <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-marigold text-base font-bold text-bahi-deep">
                 म
               </span>
             )}
@@ -234,7 +243,7 @@ export function Chat({
               {message.role === "assistant" &&
                 message.metadata?.desk &&
                 message.metadata.desk !== "general" && (
-                  <p className="text-[11px] font-semibold tracking-[0.12em] text-muted uppercase">
+                  <p className="text-sm font-semibold text-muted">
                     {DESK_LABELS[message.metadata.desk]}
                   </p>
                 )}

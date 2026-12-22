@@ -1,15 +1,15 @@
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { defaultAlertLevel } from "@munshi/agents";
-import { Loading, PageHeader } from "@/components/ui/kit";
+import { Loading } from "@/components/ui/kit";
 import { getCurrentMerchant } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { Till, type TillCustomer, type TillProduct } from "./till";
 
 export default function CounterPage() {
   return (
-    <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 px-4 py-8 sm:px-8">
-      <Suspense fallback={<Loading>Opening the counter…</Loading>}>
+    <main className="flex w-full flex-1 flex-col">
+      <Suspense fallback={<div className="p-6"><Loading>Opening the counter…</Loading></div>}>
         <Counter />
       </Suspense>
     </main>
@@ -39,9 +39,6 @@ async function Counter() {
   const tillCustomers: TillCustomer[] = (customers ?? []).map((c) => ({ id: c.id as string, name: c.name as string }));
 
   return (
-    <>
-      <PageHeader eyebrow="Counter" title={merchant.shopName} description="Scan or search, take the payment, and stock goes down by itself." />
-      <Till shopName={merchant.shopName} products={tillProducts} customers={tillCustomers} />
-    </>
+    <Till shopName={merchant.shopName} products={tillProducts} customers={tillCustomers} />
   );
 }
