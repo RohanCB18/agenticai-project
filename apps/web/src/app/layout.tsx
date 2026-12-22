@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { Anek_Bangla, Anek_Devanagari, Anek_Kannada, Anek_Latin, Anek_Tamil, JetBrains_Mono } from "next/font/google";
-import { SpotlightTracker } from "@/components/ui/motion";
 import "./globals.css";
 
 // Anek, by Ek Type in Mumbai: one family drawn for every script the shops write in, so Kannada and
@@ -21,7 +20,6 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${latin.variable} ${devanagari.variable} ${kannada.variable} ${tamil.variable} ${bangla.variable} ${mono.variable} h-full antialiased`}>
       <body className="flex min-h-full flex-col font-sans">
-        <SpotlightTracker />
         {children}
       </body>
     </html>

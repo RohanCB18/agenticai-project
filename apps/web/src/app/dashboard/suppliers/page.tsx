@@ -63,7 +63,72 @@ async function Suppliers() {
     <>
       <PageHeader eyebrow="Suppliers" title={merchant.shopName} description="Who Munshi can pay, and what it has paid. Every payment waits for your OK." />
 
-      <Card className="animate-rise [animation-delay:80ms]">
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_400px]">
+        <div className="flex min-w-0 flex-col gap-4">
+      {unpaid.length > 0 && (
+        <Card>
+          <CardHeader icon={<Clock />} title={`${formatINR(unpaidTotal)} to pay`} description={`${unpaid.length} order${unpaid.length === 1 ? "" : "s"} not paid yet`} />
+          <ul className="divide-y divide-line border-t border-line">
+            {unpaid.slice(0, 10).map((o) => (
+              <li key={o.id} className="flex flex-wrap items-center justify-between gap-4 px-5 py-3">
+                <div>
+                  <p className="font-medium">{o.supplier}</p>
+                  <p className="text-sm text-muted">
+                    {new Date(o.createdAt).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" })}, order {o.orderRef}
+                  </p>
+                </div>
+                <div className="flex items-center gap-4">
+                  <span className="text-lg font-semibold tabular-nums">{formatINR(o.totalPaise)}</span>
+                  <AskButton ask={`${o.supplier} ko ${o.totalPaise / 100} rupaye payment kar do`} className={button({ size: "sm" })}>
+                    Pay
+                  </AskButton>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+
+      {payouts && payouts.length > 0 && (
+        <Card>
+          <CardHeader icon={<Banknote />} title="Recent payments to suppliers" description="The last 10, newest first" />
+          <Stagger as="ul" className="divide-y divide-line border-t border-line">
+            {payouts.map((p) => {
+              const supplier = (p.suppliers as unknown as { name: string } | null)?.name ?? "Supplier";
+              return (
+                <StaggerItem as="li" key={p.id} className="flex flex-wrap items-center justify-between gap-4 px-5 py-3.5 transition-colors hover:bg-accent-soft/30">
+                  <div>
+                    <p className="font-medium">{supplier}</p>
+                    <p className="text-sm text-muted">
+                      {new Date(p.created_at).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" })}
+                      {p.utr ? ` · UTR ${p.utr}` : ""}
+                      {p.status === "failed" && p.status_description ? ` · ${p.status_description}` : ""}
+                    </p>
+                  </div>
+                  <div className="flex flex-col items-end gap-1">
+                    <p className="text-lg font-semibold tabular-nums">{formatINR(Number(p.amount_paise))}</p>
+                    <Badge tone={statusTone(p.status)}>{statusLabel(p.status, p.provider)}</Badge>
+                    {p.status === "pending" && p.payment_url && (
+                      <a href={p.payment_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm font-medium text-accent underline-offset-4 hover:underline">
+                        Pay now <ArrowUpRight className="size-3.5" />
+                      </a>
+                    )}
+                  </div>
+                </StaggerItem>
+              );
+            })}
+          </Stagger>
+        </Card>
+      )}
+
+          {unpaid.length === 0 && (payouts ?? []).length === 0 && (
+            <Card>
+              <CardHeader title="No orders or payments yet" description="Order from a supplier by telling Munshi, like “Sharma Traders se 20 kg poha mangwao”. Orders and payments show up here." />
+            </Card>
+          )}
+        </div>
+        <div className="flex min-w-0 flex-col gap-4">
+      <Card>
         <CardHeader icon={<Truck />} title="Who Munshi can pay" description="Only accounts you add here" />
         {suppliers && suppliers.length > 0 ? (
           <Stagger as="ul" className="divide-y divide-line border-t border-line">
@@ -74,7 +139,7 @@ async function Suppliers() {
               return (
                 <StaggerItem as="li" key={s.id} className="flex flex-wrap items-center justify-between gap-4 px-5 py-3.5 transition-colors hover:bg-accent-soft/30">
                   <div className="flex min-w-0 items-center gap-3">
-                    <span className="grid size-9 shrink-0 place-items-center rounded-full bg-accent-soft font-semibold text-accent">{[...s.name][0]?.toUpperCase()}</span>
+                    <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-marigold text-lg font-bold text-bahi-deep">{[...s.name][0]?.toUpperCase()}</span>
                     <div className="min-w-0">
                       <p className="font-medium">{s.name}</p>
                       <p className="text-sm text-muted">
@@ -108,64 +173,8 @@ async function Suppliers() {
         )}
       </Card>
 
-      {unpaid.length > 0 && (
-        <Card>
-          <CardHeader icon={<Clock />} title={`${formatINR(unpaidTotal)} to pay`} description={`${unpaid.length} order${unpaid.length === 1 ? "" : "s"} not paid yet`} />
-          <ul className="divide-y divide-line border-t border-line">
-            {unpaid.slice(0, 10).map((o) => (
-              <li key={o.id} className="flex flex-wrap items-center justify-between gap-4 px-5 py-3">
-                <div>
-                  <p className="font-medium">{o.supplier}</p>
-                  <p className="text-sm text-muted">
-                    {new Date(o.createdAt).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" })}, order {o.orderRef}
-                  </p>
-                </div>
-                <div className="flex items-center gap-4">
-                  <span className="text-lg font-semibold tabular-nums">{formatINR(o.totalPaise)}</span>
-                  <AskButton ask={`${o.supplier} ko ${o.totalPaise / 100} rupaye payment kar do`} className={button({ size: "sm" })}>
-                    Pay
-                  </AskButton>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
-
-      {payouts && payouts.length > 0 && (
-        <Card className="animate-rise [animation-delay:160ms]">
-          <CardHeader icon={<Banknote />} title="Recent payments to suppliers" description="The last 10, newest first" />
-          <Stagger as="ul" className="divide-y divide-line border-t border-line">
-            {payouts.map((p) => {
-              const supplier = (p.suppliers as unknown as { name: string } | null)?.name ?? "Supplier";
-              return (
-                <StaggerItem as="li" key={p.id} className="flex flex-wrap items-center justify-between gap-4 px-5 py-3.5 transition-colors hover:bg-accent-soft/30">
-                  <div>
-                    <p className="font-medium">{supplier}</p>
-                    <p className="text-sm text-muted">
-                      {new Date(p.created_at).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" })}
-                      {p.utr ? ` · UTR ${p.utr}` : ""}
-                      {p.status === "failed" && p.status_description ? ` · ${p.status_description}` : ""}
-                    </p>
-                  </div>
-                  <div className="flex flex-col items-end gap-1">
-                    <p className="font-mono font-medium tabular-nums">{formatINR(Number(p.amount_paise))}</p>
-                    <Badge tone={statusTone(p.status)}>{statusLabel(p.status, p.provider)}</Badge>
-                    {p.status === "pending" && p.payment_url && (
-                      <a href={p.payment_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm font-medium text-accent underline-offset-4 hover:underline">
-                        Pay now <ArrowUpRight className="size-3.5" />
-                      </a>
-                    )}
-                  </div>
-                </StaggerItem>
-              );
-            })}
-          </Stagger>
-        </Card>
-      )}
-
-      <div className="animate-rise [animation-delay:240ms]">
-        <PayoutAccountForm />
+          <PayoutAccountForm />
+        </div>
       </div>
     </>
   );

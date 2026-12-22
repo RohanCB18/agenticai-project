@@ -3,8 +3,9 @@ import { headers } from "next/headers";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import QRCode from "qrcode";
-import { Boxes, FlaskConical, Link2, QrCode, ShoppingBag, Store } from "lucide-react";
+import { Boxes, ShoppingBag } from "lucide-react";
 import { defaultAlertLevel } from "@munshi/agents";
+import { GoodsPicture } from "@/components/ui/goods-picture";
 import { Badge, Card, CardHeader, EmptyState, Loading, PageHeader } from "@/components/ui/kit";
 import { Stagger, StaggerItem } from "@/components/ui/motion";
 import { getCurrentMerchant } from "@/lib/auth";
@@ -82,26 +83,15 @@ async function ShopAdmin() {
         }
       />
 
-      <section className="grid animate-rise gap-4 [animation-delay:80ms] md:grid-cols-[1fr_auto]">
-        <Card className="relative flex flex-col gap-4 overflow-hidden p-5">
-          <div aria-hidden className="pointer-events-none absolute -top-20 -right-20 size-56 rounded-full bg-accent/10 blur-3xl" />
-          <div className="relative flex items-start gap-3">
-            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent">
-              <Store className="size-5" />
-            </span>
-            <p className="text-sm text-muted">
-              When something reaches its alert level, Munshi asks you to restock: one &ldquo;haan&rdquo; orders it and pays the supplier.
-            </p>
-          </div>
-          {url && open && (
-            <p className="relative flex items-center gap-2 rounded-xl bg-paper px-3.5 py-2.5 font-mono text-sm ring-1 ring-line">
-              <Link2 className="size-4 shrink-0 text-accent" />
-              <span className="break-all">{url}</span>
-            </p>
-          )}
+      <section className="grid gap-4 md:grid-cols-[minmax(0,1fr)_auto]">
+        <Card className="flex flex-col gap-3 p-5">
+          <p className="max-w-[60ch] text-lg leading-snug">
+            {open ? "Your store is open. Share the link, or put the QR code by the door." : "Your store is closed. Open it, and customers can order from their phones."}
+          </p>
+          {url && open && <p className="rounded-lg bg-paper px-3.5 py-2.5 font-medium break-all">{url.replace(/^https?:\/\//, "")}</p>}
           <OpenControls open={open} url={url} />
           {unpriced > 0 && (
-            <p className="relative rounded-xl bg-warn-soft px-3.5 py-2.5 text-sm text-warn">
+            <p className="rounded-lg bg-warn-soft px-3.5 py-2.5 text-[15px] text-warn">
               {unpriced} product{unpriced === 1 ? " has" : "s have"} no price, so {unpriced === 1 ? "it isn't" : "they aren't"} in the store. Add prices on the{" "}
               <Link href="/dashboard/counter" className="font-medium underline">
                 counter
@@ -111,22 +101,20 @@ async function ShopAdmin() {
           )}
         </Card>
         {qr && (
-          <Card className="flex flex-col items-center justify-center gap-2 bg-white p-4">
+          <div className="bahi-cloth-flat flex items-center gap-5 rounded-2xl p-5 text-white max-md:justify-center">
             {/* eslint-disable-next-line @next/next/no-img-element -- a data URL made on the server */}
-            <img src={qr} alt="QR code of the store's link" width={180} height={180} />
-            <p className="flex items-center gap-1.5 text-xs font-medium text-neutral-600">
-              <QrCode className="size-3.5" /> Scan to order
-            </p>
-          </Card>
+            <img src={qr} alt="QR code of the store's link" width={148} height={148} className="rounded-lg bg-white p-1.5" />
+            <p className="max-w-36 font-display text-2xl leading-tight font-bold">Scan to order from home</p>
+          </div>
         )}
       </section>
 
-      <section className="grid animate-rise gap-4 [animation-delay:160ms] md:grid-cols-2">
+      <section className="grid items-start gap-4 md:grid-cols-2">
         <Card>
           <CardHeader
             icon={<ShoppingBag />}
             title="Orders"
-            description={`${paidToday.length} paid today · ${rupees(paidToday.reduce((sum, o) => sum + Number(o.total_paise), 0))}`}
+            description={`${paidToday.length} paid today, ${rupees(paidToday.reduce((sum, o) => sum + Number(o.total_paise), 0))}`}
           />
           {(orders ?? []).length === 0 ? (
             <div className="px-5 pb-5">
@@ -137,15 +125,15 @@ async function ShopAdmin() {
           ) : (
             <Stagger as="ul" className="max-h-[28rem] divide-y divide-line overflow-y-auto border-t border-line">
               {((orders ?? []) as OrderRow[]).map((o) => (
-                <StaggerItem as="li" key={o.id} className="flex items-start justify-between gap-3 px-5 py-3 text-sm transition-colors hover:bg-accent-soft/30">
+                <StaggerItem as="li" key={o.id} className="flex items-start justify-between gap-3 px-5 py-3 text-[15px] transition-colors hover:bg-accent-soft/30">
                   <span className="min-w-0">
-                    <span className="font-medium">{o.buyer_name}</span> <span className="text-muted">· {when(o.created_at)}</span>
+                    <span className="font-medium">{o.buyer_name}</span> <span className="text-muted">{when(o.created_at)}</span>
                     <span className="block truncate text-muted">{o.items.map((i) => `${i.name} × ${Number(i.quantity.toFixed(3))}`).join(", ")}</span>
                   </span>
                   <span className="flex shrink-0 flex-col items-end gap-1">
                     <span className="font-semibold tabular-nums">{rupees(Number(o.total_paise))}</span>
                     <Badge tone={o.status === "paid" ? "success" : o.status === "open" ? "warn" : "danger"}>
-                      {o.status === "paid" ? (o.method === "upi" ? "Paid · UPI" : "Cash on delivery") : o.status === "open" ? "Waiting for UPI" : "Cancelled"}
+                      {o.status === "paid" ? (o.method === "upi" ? "Paid by UPI" : "Cash on delivery") : o.status === "open" ? "Waiting for UPI" : "Cancelled"}
                     </Badge>
                   </span>
                 </StaggerItem>
@@ -155,15 +143,16 @@ async function ShopAdmin() {
         </Card>
 
         <Card>
-          <CardHeader icon={<Boxes />} title="Stock now" description={`${shelf.filter((p) => p.low).length} at alert level · lowest first`} />
+          <CardHeader icon={<Boxes />} title="Stock now" description={`${shelf.filter((p) => p.low).length} at alert level, lowest first`} />
           <ul className="max-h-[28rem] divide-y divide-line overflow-y-auto border-t border-line">
             {shelf.map((p) => (
-              <li key={p.id} className="flex items-center gap-3 px-5 py-2.5 text-sm">
+              <li key={p.id} className="flex items-center gap-3 px-5 py-2 text-[15px]">
+                <GoodsPicture name={p.name} size={32} className="shrink-0" />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate">{p.name}</span>
+                  <span className="block truncate font-medium">{p.name}</span>
                   <span className="mt-1 block h-1 overflow-hidden rounded-full bg-line/70">
                     <span
-                      className={`block h-full origin-left animate-grow rounded-full ${p.low ? "bg-danger" : p.ratio < 2 ? "bg-warn" : "bg-success"}`}
+                      className={`block h-full rounded-full ${p.low ? "bg-danger" : p.ratio < 2 ? "bg-warn" : "bg-success"}`}
                       style={{ width: `${Math.min(100, Math.max(4, (p.ratio / 4) * 100))}%` }}
                     />
                   </span>
@@ -180,16 +169,14 @@ async function ShopAdmin() {
         </Card>
       </section>
 
-      <section className="animate-rise rounded-2xl border border-dashed border-accent/40 bg-accent-soft/30 p-5 [animation-delay:240ms]">
-        <h2 className="flex items-center gap-2 font-display text-lg font-semibold">
-          <FlaskConical className="size-5 text-accent" /> For a demo
-        </h2>
-        <p className="mt-1 mb-4 text-sm text-muted">
+      <details className="rounded-2xl bg-surface px-5 py-3.5">
+        <summary className="cursor-pointer font-medium">Set up a demo</summary>
+        <p className="mt-1 mb-4 max-w-[75ch] text-[15px] leading-snug text-muted">
           Fill the store with a small supermarket&apos;s everyday range (stock starts a little above each alert level, so a few orders take items low), and refill whatever ran low
           to run the demo again. Both are recorded as stock coming in.
         </p>
         <DemoControls />
-      </section>
+      </details>
     </>
   );
 }

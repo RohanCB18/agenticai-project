@@ -1,5 +1,4 @@
 import type { ComponentProps, ReactNode } from "react";
-import { Tilt } from "@/components/ui/motion-plus";
 import { cn } from "@/lib/utils";
 
 // Munshi's small design kit: buttons, cards, headers, stats and badges shared by every page.
@@ -44,7 +43,7 @@ export function Card({ className, ...props }: ComponentProps<"div">) {
   return (
     <div
       className={cn(
-        "spotlight rounded-2xl border border-line bg-surface shadow-card transition-[box-shadow,transform] duration-300 hover:shadow-lift",
+        "rounded-2xl bg-surface",
         className,
       )}
       {...props}
@@ -52,33 +51,13 @@ export function Card({ className, ...props }: ComponentProps<"div">) {
   );
 }
 
-export function CardHeader({
-  title,
-  description,
-  action,
-  icon,
-}: {
-  title: ReactNode;
-  description?: ReactNode;
-  action?: ReactNode;
-  icon?: ReactNode;
-}) {
+/** `icon` is accepted and left out: the heading says what the section is. */
+export function CardHeader({ title, description, action }: { title: ReactNode; description?: ReactNode; action?: ReactNode; icon?: ReactNode }) {
   return (
-    <div className="flex items-start justify-between gap-3 px-5 pt-5 pb-3">
-      <div className="flex min-w-0 items-start gap-3">
-        {icon && (
-          <span className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent [&_svg]:size-[18px]">
-            {icon}
-          </span>
-        )}
-        <div className="min-w-0">
-          <h2 className="font-display text-lg leading-tight font-semibold">
-            {title}
-          </h2>
-          {description && (
-            <p className="mt-0.5 text-sm text-muted">{description}</p>
-          )}
-        </div>
+    <div className="flex items-start justify-between gap-3 px-5 pt-3.5 pb-3">
+      <div className="min-w-0">
+        <h2 className="font-display text-lg leading-tight font-semibold">{title}</h2>
+        {description && <p className="mt-0.5 text-[15px] leading-snug text-muted">{description}</p>}
       </div>
       {action && <div className="shrink-0">{action}</div>}
     </div>
@@ -153,7 +132,7 @@ export function Badge({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap",
+        "inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium whitespace-nowrap",
         TONES[tone].badge,
         className,
       )}
@@ -164,75 +143,11 @@ export function Badge({
   );
 }
 
-export function StatCard({
-  label,
-  value,
-  hint,
-  icon,
-  tone = "accent",
-  className,
-}: {
-  label: ReactNode;
-  value: ReactNode;
-  hint?: ReactNode;
-  icon?: ReactNode;
-  tone?: Tone;
-  className?: string;
-}) {
+export function EmptyState({ title, children }: { icon?: ReactNode; title: ReactNode; children?: ReactNode }) {
   return (
-    <Tilt className={cn("rounded-2xl", className)} max={5}>
-      <Card className="group/stat relative h-full overflow-hidden p-5">
-        <div
-          aria-hidden
-          className={cn(
-            "pointer-events-none absolute -top-16 -right-16 size-44 animate-float rounded-full bg-gradient-to-br to-transparent blur-2xl",
-            TONES[tone].glow,
-          )}
-        />
-        <div className="relative flex items-start justify-between gap-3">
-          <p className="text-sm font-medium text-muted">{label}</p>
-          {icon && (
-            <span
-              className={cn(
-                "grid size-9 place-items-center rounded-xl transition-transform duration-300 group-hover/stat:scale-110 group-hover/stat:-rotate-6 [&_svg]:size-[18px]",
-                TONES[tone].icon,
-              )}
-            >
-              {icon}
-            </span>
-          )}
-        </div>
-        <p className="relative mt-2 font-display text-4xl font-semibold tracking-tight tabular-nums">
-          {value}
-        </p>
-        {hint && (
-          <p className="relative mt-1 line-clamp-2 text-sm text-muted">
-            {hint}
-          </p>
-        )}
-      </Card>
-    </Tilt>
-  );
-}
-
-export function EmptyState({
-  icon,
-  title,
-  children,
-}: {
-  icon?: ReactNode;
-  title: ReactNode;
-  children?: ReactNode;
-}) {
-  return (
-    <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-line bg-surface/50 px-6 py-10 text-center">
-      {icon && (
-        <span className="mb-1 grid size-11 place-items-center rounded-2xl bg-accent-soft text-accent [&_svg]:size-5">
-          {icon}
-        </span>
-      )}
+    <div className="max-w-md py-2">
       <p className="font-medium">{title}</p>
-      {children && <p className="max-w-md text-sm text-muted">{children}</p>}
+      {children && <p className="mt-0.5 text-[15px] leading-snug text-muted">{children}</p>}
     </div>
   );
 }

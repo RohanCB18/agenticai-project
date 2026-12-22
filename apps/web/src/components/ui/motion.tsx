@@ -4,8 +4,8 @@
 // staggered lists, a card spotlight that follows the pointer, and a confetti burst.
 
 import NumberFlow from "@number-flow/react";
-import { motion, useReducedMotion, type Variants } from "motion/react";
-import { type ComponentProps, type ReactNode, useEffect, useMemo } from "react";
+import { motion, useReducedMotion } from "motion/react";
+import { type ReactNode, useMemo } from "react";
 import { cn } from "@/lib/utils";
 
 const INR = { style: "currency", currency: "INR", minimumFractionDigits: 0, maximumFractionDigits: 2 } as const;
@@ -23,47 +23,13 @@ export function Reveal({ children, className }: { children: ReactNode; delay?: n
   return <div className={className}>{children}</div>;
 }
 
-const list: Variants = { hidden: {}, show: { transition: { staggerChildren: 0.06, delayChildren: 0.05 } } };
-const item: Variants = {
-  hidden: { opacity: 0, y: 12 },
-  show: { opacity: 1, y: 0, transition: { type: "spring", stiffness: 380, damping: 30 } },
-};
-
-/** A list whose items come in one after another. */
-export function Stagger({ children, className, as = "div" }: { children: ReactNode; className?: string; as?: "div" | "ul" }) {
-  const Tag = as === "ul" ? motion.ul : motion.div;
-  return (
-    <Tag className={className} variants={list} initial="hidden" whileInView="show" viewport={{ once: true, margin: "-40px" }}>
-      {children}
-    </Tag>
-  );
+/** A list. It once let its items in one at a time, which made every page feel slow. */
+export function Stagger({ children, className, as: Tag = "div" }: { children: ReactNode; className?: string; as?: "div" | "ul" }) {
+  return <Tag className={className}>{children}</Tag>;
 }
 
-export function StaggerItem({ children, className, as = "div", ...rest }: { children: ReactNode; className?: string; as?: "div" | "li" } & Omit<ComponentProps<"div">, "children" | "className" | "ref" | "onDrag" | "onDragStart" | "onDragEnd" | "onAnimationStart">) {
-  const Tag = as === "li" ? motion.li : motion.div;
-  return (
-    <Tag className={className} variants={item} {...(rest as object)}>
-      {children}
-    </Tag>
-  );
-}
-
-/** Mounted once: moves the glow of any `.spotlight` card under the pointer. No per-card code. */
-export function SpotlightTracker() {
-  useEffect(() => {
-    let last: HTMLElement | null = null;
-    const move = (e: PointerEvent) => {
-      const card = (e.target as HTMLElement | null)?.closest?.<HTMLElement>(".spotlight") ?? null;
-      if (card !== last) last = card;
-      if (!card) return;
-      const r = card.getBoundingClientRect();
-      card.style.setProperty("--sx", `${e.clientX - r.left}px`);
-      card.style.setProperty("--sy", `${e.clientY - r.top}px`);
-    };
-    window.addEventListener("pointermove", move, { passive: true });
-    return () => window.removeEventListener("pointermove", move);
-  }, []);
-  return null;
+export function StaggerItem({ children, className, as: Tag = "div" }: { children: ReactNode; className?: string; as?: "div" | "li" }) {
+  return <Tag className={className}>{children}</Tag>;
 }
 
 /** Enters each page with a short fade and lift (used by route templates). */

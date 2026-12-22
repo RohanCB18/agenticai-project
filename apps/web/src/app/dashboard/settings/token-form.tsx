@@ -61,7 +61,7 @@ export function TokenForm({ origin }: { origin: string }) {
               </button>
             </div>
             <p className="text-xs text-muted">Try it:</p>
-            <code className="block overflow-x-auto rounded-lg bg-[#14121f] px-3 py-2 font-mono text-xs whitespace-nowrap text-white/90">
+            <code className="block overflow-x-auto rounded-lg bg-ink px-3 py-2 font-mono text-xs whitespace-nowrap text-white/90">
               curl -H &quot;Authorization: Bearer {state.token.slice(0, 12)}…&quot; {origin}/api/v1/balances
             </code>
           </motion.div>

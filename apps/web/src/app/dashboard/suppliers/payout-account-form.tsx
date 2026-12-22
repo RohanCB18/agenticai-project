@@ -2,7 +2,7 @@
 
 import { motion } from "motion/react";
 import { useActionState, useState } from "react";
-import { Landmark, ShieldCheck, Smartphone, UserPlus } from "lucide-react";
+import { Landmark, ShieldCheck, Smartphone } from "lucide-react";
 import { Alert, Card, CardHeader, button, field } from "@/components/ui/kit";
 import { cn } from "@/lib/utils";
 import { addPayoutAccount, type PayoutAccountState } from "./actions";
@@ -19,9 +19,8 @@ export function PayoutAccountForm() {
   return (
     <Card>
       <CardHeader
-        icon={<UserPlus />}
-        title="Add a supplier Munshi can pay"
-        description="Munshi pays only accounts added here, and asks for your OK every time. It pays from your Cashfree balance; if the balance can't, you get a Cashfree payment page to pay instead."
+                title="Add a supplier to pay"
+        description="Munshi pays only accounts added here, from your Cashfree balance, after your OK each time. If the balance is short, you get a payment page instead."
       />
       <form
         action={action}
@@ -36,7 +35,7 @@ export function PayoutAccountForm() {
             placeholder="Sharma Traders"
           />
         </label>
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-4">
           <label className={label}>
             Supplier&apos;s phone
             <input
@@ -137,7 +136,7 @@ export function PayoutAccountForm() {
             />
           </label>
         ) : (
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4">
             <label className={label}>
               Account number
               <input

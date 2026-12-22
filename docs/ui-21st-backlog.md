@@ -17,11 +17,11 @@ Ids are 21st.dev component ids (search results, 2026-12-05). Prefer components t
 | 2 | Order page | Order Tracking (48095) | Animated placed → paid → packed → out → delivered tracker | done (2026-12-19) |
 | 3 | Counter | Interactive Checkout (109) | The till's bill panel with animated totals | done (2026-12-19) |
 | 3 | Counter | Receipt Checkout (49034) | The "paid" screen as a printed receipt | done (2026-12-20) |
-| 4 | Products & GST | Sortable Table (23561) | Stock table whose rows animate when sorted | todo |
+| 4 | Products & GST | Sortable Table (23561) | Stock table whose rows animate when sorted | done, built for Munshi (2026-12-22) |
 | 4 | Everywhere | Empty State (27575) | Shared animated empty state in the kit | todo |
 | 5 | Landing | Bento Grid (47373) | "What Munshi does" bento of features | skipped (redesign) |
 | 5 | Landing | Testimonials Marquee (31653) | Shop-owner quotes scrolling in two rows | skipped (redesign) |
-| 6 | Welcome | Onboarding Stepper (47854) | Welcome page as a 3-step setup (shop, language, first customer) | todo |
+| 6 | Welcome | Onboarding Stepper (47854) | Welcome page as a 3-step setup (shop, language, first customer) | done (2026-12-22) |
 | 6 | Chat | Chat Messages (20129) | Message bubbles and typing indicator | todo |
 | 7 | Suppliers | Bento Card Payment (46789) | Supplier payment lifecycle card with stepper and status chips | todo |
 | 7 | Settings | Animated Tabs (24930) | Settings split into tabs (Sign-in, API tokens, Shop) | skipped (redesign) |

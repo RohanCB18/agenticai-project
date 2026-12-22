@@ -12,8 +12,8 @@ import { decide } from "./actions";
 
 export default function ConsentPage({ searchParams }: PageProps<"/oauth/consent">) {
   return (
-    <main className="flex flex-1 items-center justify-center bg-ledger px-4 py-16">
-      <div className="flex w-full max-w-md animate-rise flex-col gap-6">
+    <main className="flex flex-1 items-center justify-center bg-ledger px-4 py-8">
+      <div className="flex w-full max-w-md flex-col gap-6">
         <Suspense fallback={<p className="text-muted">Checking the request…</p>}>
           <Consent searchParams={searchParams} />
         </Suspense>
@@ -44,16 +44,15 @@ async function Consent({ searchParams }: { searchParams: PageProps<"/oauth/conse
   return (
     <>
       <div className="flex items-center justify-center gap-3">
-        <span className="grid size-12 place-items-center rounded-2xl border border-line bg-surface font-display text-lg font-semibold shadow-card">{[...app][0]?.toUpperCase()}</span>
+        <span className="grid size-12 place-items-center rounded-lg bg-surface font-display text-xl font-bold">{[...app][0]?.toUpperCase()}</span>
         <span className="flex items-center gap-1 text-muted">
           <span className="size-1 rounded-full bg-current" />
           <Link2 className="size-4" />
           <span className="size-1 rounded-full bg-current" />
         </span>
-        <Logo className="size-12 rounded-2xl" />
+        <Logo className="size-12 text-2xl" />
       </div>
       <div className="flex flex-col gap-2 text-center">
-        <p className="text-xs font-semibold tracking-[0.14em] text-accent uppercase">Connect to Munshi</p>
         <h1 className="font-display text-2xl font-semibold tracking-tight text-balance">
           {app} wants to use the khata of {merchant.shopName}
         </h1>
@@ -64,7 +63,7 @@ async function Consent({ searchParams }: { searchParams: PageProps<"/oauth/conse
         <ul className="flex flex-col gap-2.5">
           {CAN_DO.map((line) => (
             <li key={line} className="flex items-start gap-2.5">
-              <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-success-soft text-success">
+              <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-md bg-success-soft text-success">
                 <Check className="size-3" />
               </span>
               {line}
@@ -92,7 +91,7 @@ async function Consent({ searchParams }: { searchParams: PageProps<"/oauth/conse
 function Problem({ text }: { text: string }) {
   return (
     <Card className="flex flex-col items-center gap-3 p-8 text-center">
-      <span className="grid size-12 place-items-center rounded-2xl bg-danger-soft text-danger">
+      <span className="grid size-12 place-items-center rounded-lg bg-danger-soft text-danger">
         <ShieldAlert className="size-6" />
       </span>
       <h1 className="font-display text-2xl font-semibold">Can&apos;t connect</h1>

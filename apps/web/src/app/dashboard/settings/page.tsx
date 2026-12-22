@@ -19,7 +19,7 @@ export default function SettingsPage() {
   );
 }
 
-const PROVIDER_LABEL: Record<string, string> = { email: "Email (password or link)", google: "Google", github: "GitHub" };
+const PROVIDER_LABEL: Record<string, string> = { email: "Email (password or code)", google: "Google", github: "GitHub" };
 const date = (iso: string) => new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" }).format(new Date(iso));
 
 type TokenRow = { id: string; name: string; hint: string; scopes: string[]; created_at: string; expires_at: string | null; last_used_at: string | null; revoked_at: string | null };
@@ -49,23 +49,8 @@ async function Settings() {
     <>
       <PageHeader eyebrow="Settings" title={merchant.shopName} description="How you sign in, and the keys other apps use to read your shop." />
 
-      <Card className="animate-rise [animation-delay:80ms]">
-        <CardHeader icon={<ShieldCheck />} title="Sign-in methods" description={user.user?.email ? `Signed in as ${user.user.email}` : undefined} />
-        <ul className="flex flex-wrap gap-2 border-t border-line px-5 py-4">
-          {(identities?.identities ?? []).map((i) => (
-            <li key={i.identity_id}>
-              <Badge tone="accent" dot>
-                {PROVIDER_LABEL[i.provider] ?? i.provider}
-              </Badge>
-            </li>
-          ))}
-        </ul>
-        <p className="border-t border-line px-5 py-3 text-sm text-muted">
-          Google or GitHub with the same email as this account opens this same shop. Or skip the password: choose “Email link” when signing in, and Munshi emails you a link that signs you in.
-        </p>
-      </Card>
-
-      <Card className="animate-rise [animation-delay:160ms]">
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
+      <Card>
         <CardHeader icon={<KeyRound />} title="API tokens" description="Let a script or another app read your khata, stock and shop details. Tokens can only read, never change anything." />
         <div className="border-t border-line px-5 py-5">
           <TokenForm origin={origin} />
@@ -107,7 +92,24 @@ async function Settings() {
         )}
       </Card>
 
-      <Card className="animate-rise [animation-delay:240ms]">
+        <div className="flex flex-col gap-4">
+      <Card>
+        <CardHeader icon={<ShieldCheck />} title="Sign-in methods" description={user.user?.email ? `Signed in as ${user.user.email}` : undefined} />
+        <ul className="flex flex-wrap gap-2 border-t border-line px-5 py-4">
+          {(identities?.identities ?? []).map((i) => (
+            <li key={i.identity_id}>
+              <Badge tone="accent" dot>
+                {PROVIDER_LABEL[i.provider] ?? i.provider}
+              </Badge>
+            </li>
+          ))}
+        </ul>
+        <p className="border-t border-line px-5 py-3 text-sm text-muted">
+          Google or GitHub with the same email as this account opens this same shop. Or skip the password: choose “Email code” when signing in, and Munshi emails you a 6-digit code.
+        </p>
+      </Card>
+
+      <Card>
         <CardHeader icon={<Code2 />} title="What a token can read" description={`Send it as Authorization: Bearer <token> to ${origin}`} />
         <ul className="divide-y divide-line border-t border-line font-mono text-sm">
           {[
@@ -115,13 +117,15 @@ async function Settings() {
             ["GET /api/v1/balances", "Who owes you, and how much (add ?all=1 for everyone)"],
             ["GET /api/v1/products", "Stock, prices and GST (add ?low=1 for items running low)"],
           ].map(([path, what]) => (
-            <li key={path} className="flex flex-wrap justify-between gap-2 px-5 py-3">
+            <li key={path} className="flex flex-col gap-0.5 px-5 py-2.5">
               <span className="text-accent">{path}</span>
               <span className="font-sans text-muted">{what}</span>
             </li>
           ))}
         </ul>
       </Card>
+        </div>
+      </div>
     </>
   );
 }
