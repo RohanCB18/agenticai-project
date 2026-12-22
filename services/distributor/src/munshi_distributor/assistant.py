@@ -111,9 +111,9 @@ TOOLS: list[dict[str, Any]] = [
                             "properties": {
                                 "name": {"type": "string", "description": "As the shop said it, e.g. 'basmati rice'"},
                                 "quantity": {"type": "number"},
-                                "unit": {"type": "string"},
+                                "unit": {"type": "string", "description": "As the shop said it: kg, litre, packet, piece, box"},
                             },
-                            "required": ["name", "quantity"],
+                            "required": ["name", "quantity", "unit"],
                         },
                     }
                 },
