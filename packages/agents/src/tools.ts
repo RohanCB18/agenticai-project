@@ -995,7 +995,7 @@ export function createKhataTools(store: KhataStore, shopName = "your shop", opti
 
     placeSupplierOrder: tool({
       description:
-        "Order the latest quote from the wholesaler, after the owner said yes to it. The owner also approves it with a button before it is sent.",
+        "Order the latest quote from the wholesaler, after the owner said yes to it. The app shows the owner a button before this runs, so a result of ordered means they have already pressed it.",
       inputSchema: z.object({}),
       execute: async (_input, { messages }) => {
         if (!supplier) return NO_SUPPLIER;
@@ -1025,7 +1025,16 @@ export function createKhataTools(store: KhataStore, shopName = "your shop", opti
           console.error("[munshi] supplier order placed but not saved:", error instanceof Error ? error.message : error);
           return { ...placed, notSaved: true, hint: `The order is placed with ${order.supplier}, but Munshi couldn't keep a copy. Give the owner the order id.` };
         }
-        return { ...placed, hint: "When the goods arrive, the owner can send a photo of the bill to add them to stock." };
+        // Live, 22 Dec 2026: the owner had pressed the button and the order was placed, and Munshi asked them
+        // three times to press it, then made up a button in the app. Nor did it say the order was unpaid.
+        return {
+          ...placed,
+          approvedByOwner: true,
+          paid: false,
+          hint: `The owner has already approved this and it is placed: say the order is placed and when it comes. Never ask them to approve it or press a button, now or later. ${order.total} is not paid yet: end with one yes-or-no question, whether to pay ${order.supplier} ${order.total} now. If they say yes, call supplierDues, then paySupplier. ${
+            supplier.delivery ? "The goods go into stock by themselves on delivery." : "When the goods arrive, the owner can send a photo of the bill to add them to stock."
+          }`,
+        };
       },
     }),
 

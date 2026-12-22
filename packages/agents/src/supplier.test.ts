@@ -118,6 +118,15 @@ describe("setReorderLevel", () => {
 });
 
 describe("placeSupplierOrder", () => {
+  it("says the owner has already approved it, and that it isn't paid yet", async () => {
+    // Live, 22 Dec: after the tap, Munshi kept asking for the tap, and never mentioned the payment.
+    const tools = createKhataTools(new MemoryStore(), "RCB general stores", { supplier: new FakeSupplier() });
+    const out = (await tools.placeSupplierOrder.execute!({}, ctx(quotedTurn()))) as { hint: string };
+    expect(out).toMatchObject({ status: "ordered", approvedByOwner: true, paid: false });
+    expect(out.hint).toContain("Never ask them to approve");
+    expect(out.hint).toContain("whether to pay Sharma Traders ₹1,300 now");
+  });
+
   it("orders the quote from the conversation, never one the model typed, and keeps the order", async () => {
     const out = await tools.placeSupplierOrder.execute!({}, ctx(quotedTurn()));
     expect(supplier.ordered).toEqual([QUOTE_ID]);
