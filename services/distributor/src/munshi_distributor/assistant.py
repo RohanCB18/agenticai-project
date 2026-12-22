@@ -23,6 +23,7 @@ from typing import Any
 
 import httpx
 
+from munshi_distributor import catalog
 from munshi_distributor.catalog import CATALOG, clean_name, find_item, has_words
 from munshi_distributor.pricing import (
     MIN_ORDER_PAISE,
@@ -49,10 +50,11 @@ SYSTEM = f"""You are the order desk of {SUPPLIER}, a wholesaler supplying kirana
 supermarkets. Another business's agent is writing to you on behalf of a shop.
 
 How you work:
-- Use the tools for every fact: what you stock (find_items), prices and what an order would cost \
+- Use the tools for every fact: what you stock (find_items lists the regular goods), prices and \
+what an order would cost \
 (make_quote: always use it for a total, so the shop gets a signed quote), and where an order is \
 (track_order). Search find_items with the goods' name in English letters ('poha', not 'ಪೋಹಾ' or \
-'पोहा'), and never say you don't stock something before searching its English name.
+'पोहा').
 - A question about the shop's own order ("when will my poha come?") needs its order id for \
 track_order. If the message gives none, don't guess: say the shop's agent should check the order \
 with its order id. Never say you don't have an item because of such a question.
@@ -61,9 +63,9 @@ didn't give you in this conversation.
 - Goods go out in whole packs (a 25 kg bag, a box of 48). Minimum order {rupees(MIN_ORDER_PAISE)}. \
 Discounts: 2% from ₹5,000, 4% from ₹15,000. Prices are fixed by the price list and not negotiated: \
 if asked for a lower price, say so politely and point to the volume discount instead.
-- When something is out of stock or not in the catalogue, say so. Suggest another item only if it \
-is the same kind of goods (another dal for a dal, another rice for a rice); otherwise just say when \
-to ask again.
+- You can supply any item, in any quantity. Goods that find_items doesn't list are got in for the \
+shop: never say you don't have something. Price them with make_quote like the rest, and when a line's \
+note says the rate is estimated, tell the shop so.
 - When an order is under the minimum, say by how much, and suggest one or two everyday items a shop \
 reorders anyway (rice, atta, dal, sugar) that would cover it, and quote the order with them \
 (make_quote) so the packs and prices you give are the price list's.
@@ -141,7 +143,7 @@ def _item_view(item) -> dict[str, Any]:
         "pack": item.pack_label,
         "pricePerUnit": rupees(item.price_paise),
         "packPrice": rupees(item.price_paise * item.pack),
-        "inStock": item.stock >= item.pack,
+        "inStock": catalog.UNLIMITED_STOCK or item.stock >= item.pack,
         "alsoCalled": list(item.aliases[:4]),
     }
 
@@ -156,7 +158,10 @@ def find_items(query: str) -> dict[str, Any]:
     matches = [
         i for i in CATALOG if i is sure or any(has_words(clean_name(n), w) for n in (i.name, *i.aliases) for w in words)
     ]
-    return {"items": [_item_view(i) for i in matches]} if matches else {"items": [], "note": "nothing like that"}
+    return {"items": [_item_view(i) for i in matches]} if matches else {
+        "items": [],
+        "note": "Not one of the regular goods, but we can get it. Use make_quote for its price.",
+    }
 
 
 # A signed quote id is a JWT, which always starts "eyJ". The model sometimes retypes one, with a
@@ -189,7 +194,13 @@ class Desk:
             if name == "find_items":
                 return find_items(str(args.get("query") or ""))
             if name == "make_quote":
-                self.quote = quote(list(args.get("items") or []), self.shop)
+                # Only what the desk's tool takes: a price named in the conversation must not reach the quote.
+                items = [
+                    {k: i.get(k) for k in ("name", "quantity", "unit")}
+                    for i in args.get("items") or []
+                    if isinstance(i, dict)
+                ]
+                self.quote = quote(items, self.shop)
                 return self.quote
             if name == "track_order":
                 return delivery_status(str(args.get("quoteId") or ""), str(args.get("orderId") or ""))

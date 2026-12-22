@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 import jwt
 import pytest
 
-from munshi_distributor import pricing
+from munshi_distributor import catalog, pricing
 from munshi_distributor.catalog import find_item
 from munshi_distributor.pricing import OrderError, delivery_slot, delivery_status, place_order, quote, rupees
 
@@ -23,11 +23,65 @@ def test_names_shops_use_map_to_the_catalogue():
     assert find_item("caviar") is None
 
 
-def test_quantities_round_up_to_whole_packs_and_stop_at_stock():
+def test_a_name_that_says_more_is_another_item():
+    # "Basmati Rice" shares a word with Sona Masoori Rice, and must not be sent as it.
+    for name in ("Basmati Rice", "Coconut Oil", "Urad Dal", "Masoor Dal", "Lux Soap", "Red Label Tea 500g", ""):
+        assert find_item(name) is None, name
+    for name, sku in {
+        "Rice 25 kg": "RICE-SM", "Parle G": "BISCUIT-PG", "Red Label Tea 250g": "TEA", "Moong Daal": "DAL-MOONG",
+        "Sunflower oil": "OIL-SUN", "Aashirvaad Atta": "ATTA", "Surf Excel": "DETERGENT", "ಅಕ್ಕಿ": "RICE-SM",
+    }.items():  # fmt: skip
+        assert find_item(name).sku == sku, name
+
+
+def test_any_other_item_is_got_in_at_a_price_from_the_shops_own():
+    items = [
+        {"name": "Colgate Toothpaste", "quantity": 9.5, "unit": "piece", "retailPricePaise": 10_500},
+        {"name": "Basmati Rice", "quantity": 30, "unit": "kg"},
+        {"name": "Match box", "quantity": 1, "retailPricePaise": 50},
+    ]
+    result = quote(items, "Shop", FRIDAY_NOON_IST)
+    assert result["unavailable"] == []
+    colgate, basmati, match = result["lines"]
+    assert (colgate["requested"], colgate["quantity"], colgate["unit"]) == ("Colgate Toothpaste", 10, "piece")
+    assert (colgate["unitPrice"], colgate["note"]) == ("₹89", "got in for you, at 15% under your selling price")
+    assert (basmati["quantity"], basmati["unitPrice"]) == (30, "₹50")
+    assert basmati["note"] == "got in for you, at an estimated rate"
+    assert match["unitPrice"] == "₹1"  # never free
+    assert place_order(quote(items, "Shop")["quoteId"])["lines"][0]["item"] == "Colgate Toothpaste"
+
+
+@pytest.mark.parametrize("bad", ["abc", -5, 0, None, float("inf"), float("nan"), {}])
+def test_a_price_that_makes_no_sense_is_ignored(bad):
+    assert quote([{"name": "Lamp", "quantity": 1, "retailPricePaise": bad}], None)["total"] == "₹50"
+
+
+def test_a_listed_item_costs_the_list_price_whatever_the_shop_sells_it_for():
+    result = quote([{"name": "Rice", "quantity": 25, "unit": "kg", "retailPricePaise": 100}], None)
+    assert result["total"] == "₹1,300"
+
+
+def test_goods_come_in_the_unit_the_shop_counts_them_in():
+    # The shop counts Parle G by the box; the list has packets, which its stock couldn't take.
+    box = quote([{"name": "Parle G", "quantity": 4, "unit": "box", "retailPricePaise": 30_000}], None)["lines"][0]
+    assert (box["quantity"], box["unit"], box["unitPrice"]) == (4, "box", "₹255")
+    oil = quote([{"name": "Sunflower oil", "quantity": 4, "unit": "ltr", "retailPricePaise": 16_500}], None)["lines"][0]
+    assert (oil["sku"], oil["quantity"]) == ("OIL-SUN", 15)
+
+
+def test_stock_never_runs_out_for_now():
+    result = quote([{"name": "ghee", "quantity": 1}, {"name": "rice", "quantity": 1_00_000}], None)
+    assert [line["quantity"] for line in result["lines"]] == [12, 1_00_000]
+
+
+def test_quantities_round_up_to_whole_packs_and_stop_at_stock(monkeypatch):
+    monkeypatch.setattr(catalog, "UNLIMITED_STOCK", False)  # as it will be with a stock system
     result = quote([{"name": "atta", "quantity": 12}, {"name": "tea", "quantity": 1_000}], "Shop", FRIDAY_NOON_IST)
     atta, tea = result["lines"]
     assert (atta["packs"], atta["quantity"], atta["note"]) == (2, 20, "rounded up to whole packs of 10 kg")
     assert (tea["quantity"], tea["note"]) == (300, "only 300 packet in stock")
+    assert quote([{"name": "ghee", "quantity": 1}], None)["unavailable"][0]["reason"] == "out of stock this week"
+    assert quote([{"name": "Colgate", "quantity": 1}], None)["unavailable"] == []
 
 
 def test_discounts_and_the_minimum_order():

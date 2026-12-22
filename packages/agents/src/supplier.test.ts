@@ -78,15 +78,15 @@ beforeEach(() => {
 describe("askSupplierQuote", () => {
   it("quotes everything running low, topped up to twice its reorder level", async () => {
     const out = await tools.askSupplierQuote.execute!({}, ctx());
-    expect(supplier.asked).toEqual([[{ name: "Sugar", quantity: 7, unit: "kg" }]]); // 3 kg left, reorder at 5
+    expect(supplier.asked).toEqual([[{ name: "Sugar", quantity: 7, unit: "kg", retailPricePaise: 4500 }]]); // 3 kg left, reorder at 5
     expect(out).toMatchObject({ status: "quoted", supplier: "Sharma Traders", total: "₹1,300", lines: [{ item: "Sona Masoori Rice", quantity: "25 kg" }] });
   });
 
   it("sends the shop's own product names and units for what the owner asked", async () => {
-    await tools.askSupplierQuote.execute!({ items: [{ productName: "chawal", quantity: 20 }, { productName: "Ghee", quantity: 2 }] }, ctx());
+    await tools.askSupplierQuote.execute!({ items: [{ productName: "chawal", quantity: 20 }, { productName: "Ghee", quantity: 2, unit: "litre" }] }, ctx());
     expect(supplier.asked[0]).toEqual([
-      { name: "Rice", quantity: 20, unit: "kg" },
-      { name: "Ghee", quantity: 2 },
+      { name: "Rice", quantity: 20, unit: "kg", retailPricePaise: 6000 },
+      { name: "Ghee", quantity: 2, unit: "litre" }, // not one of the shop's products: in the unit the owner said
     ]);
   });
 
@@ -110,7 +110,7 @@ describe("setReorderLevel", () => {
     });
     expect(await tools.getStock.execute!({ lowOnly: true }, ctx())).toMatchObject({ products: [{ name: "Rice" }, { name: "Sugar" }] });
     await tools.askSupplierQuote.execute!({}, ctx());
-    expect(supplier.asked[0]).toContainEqual({ name: "Rice", quantity: 70, unit: "kg" }); // up to twice the alert level
+    expect(supplier.asked[0]).toContainEqual({ name: "Rice", quantity: 70, unit: "kg", retailPricePaise: 6000 }); // up to twice the alert level
     // Every product has a level now (Munshi's default when the owner never set one), so 0 is a level too.
     expect(await tools.setReorderLevel.execute!({ productName: "Rice", level: 0 }, ctx())).toMatchObject({ status: "alert_set", alertAt: "0 kg", low: false });
     expect(receiptLines([{ tool: "setReorderLevel", output: { status: "alert_set", product: "Sugar", alertAt: "5 kg", stock: "3 kg" } }])).toEqual(["🧾 Alert: Sugar at 5 kg (now 3 kg)"]);
@@ -285,6 +285,30 @@ describe("supplierOrderStatus", () => {
     const supplier = new TrackingSupplier();
     const out = await createKhataTools(await shopWithOrder(supplier), "RCB", { supplier }).supplierOrderStatus.execute!({ item: "ghee" }, ctx());
     expect(out).toMatchObject({ noOrderFor: "ghee", orders: [{ orderId: "ST-1A2B3C4D" }] });
+  });
+
+  it("speaks only of the order still to come, or the newest one, unless past orders are asked for", async () => {
+    const supplier = new TrackingSupplier();
+    const store = new MemoryStore();
+    const order = await supplier.order(QUOTE_ID);
+    const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+    const poha = [{ ...LINES[0]!, item: "Poha" }];
+    const place = async (orderId: string, lines: typeof LINES, ordered: number, delivered?: number) => {
+      await store.saveSupplierOrder({ ...order, orderId, lines, quoteId: QUOTE_ID });
+      store.supplierOrderTimes.set(orderId, { orderedAt: hoursAgo(ordered), ...(delivered === undefined ? {} : { deliveredAt: hoursAgo(delivered) }) });
+    };
+    const status = async (input: { item?: string; pastOrders?: boolean }) => {
+      const out = await createKhataTools(store, "RCB", { supplier }).supplierOrderStatus.execute!(input, ctx());
+      return (out as { orders: { orderId: string }[] }).orders.map((o) => o.orderId);
+    };
+    await place("ST-LOST", LINES, 42 * 24); // six weeks old, its delivery never recorded
+    await place("ST-POHA-1", poha, 16 * 24, 16 * 24 - 1);
+    await place("ST-POHA-2", poha, 3, 2);
+    expect(await status({})).toEqual(["ST-POHA-2"]);
+    await place("ST-NEW", LINES, 0);
+    expect(await status({})).toEqual(["ST-NEW"]);
+    expect(await status({ item: "poha" })).toEqual(["ST-POHA-2"]);
+    expect(await status({ pastOrders: true })).toEqual(["ST-NEW", "ST-POHA-2", "ST-POHA-1"]);
   });
 
   it("says there is no order when none was placed", async () => {

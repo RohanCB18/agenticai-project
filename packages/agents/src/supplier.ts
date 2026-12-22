@@ -1,4 +1,5 @@
 import type { ModelMessage } from "ai";
+import type { Product } from "./store";
 
 // Restocking from a wholesaler's own agent, over A2A. Munshi asks for a quote, shows it to the
 // owner, and orders only after the owner says yes. The wholesaler's agent prices everything and
@@ -45,7 +46,21 @@ export type SupplierOrder = {
   payment: string;
 };
 
-export type QuoteRequestItem = { name: string; quantity: number; unit?: string };
+export type QuoteRequestItem = {
+  name: string;
+  quantity: number;
+  unit?: string;
+  /** What the shop sells one unit for. The wholesaler prices goods outside its price list from it. */
+  retailPricePaise?: number;
+};
+
+/** One of the shop's products, as asked of the wholesaler: its own name, unit and selling price. */
+export const askFor = (product: Product, quantity: number): QuoteRequestItem => ({
+  name: product.name,
+  quantity,
+  unit: product.unit,
+  ...(product.pricePaise ? { retailPricePaise: product.pricePaise } : {}),
+});
 
 /** Where an order is, by the wholesaler's word: on its way, or delivered with its delivery note (the invoice, as data). */
 export type SupplierDelivery =
@@ -101,6 +116,8 @@ export function readQuote(quoteId: string): QuoteContents | null {
 
 /** The quote id from the latest successful askSupplierQuote in the conversation, if any. */
 const QUOTING_TOOLS = new Set(["askSupplierQuote", "askWholesaler", "planRestock"]);
+/** A sale of more than the shop has comes back with a quote to restock (shortage.ts). */
+const SELLING_TOOLS = new Set(["updateStock", "recordSale", "recordCredit"]);
 
 export function latestQuoteId(messages: ModelMessage[]): string | null {
   let found: string | null = null;
@@ -108,9 +125,10 @@ export function latestQuoteId(messages: ModelMessage[]): string | null {
     if (message.role !== "tool") continue;
     for (const part of message.content) {
       // A quote from askSupplierQuote, or one the wholesaler's desk made while answering askWholesaler.
-      if (part.type !== "tool-result" || !QUOTING_TOOLS.has(part.toolName) || part.output.type !== "json") continue;
+      if (part.type !== "tool-result" || part.output.type !== "json") continue;
+      const quotedWith = QUOTING_TOOLS.has(part.toolName) ? "quoted" : SELLING_TOOLS.has(part.toolName) ? "not_enough_stock" : null;
       const output = part.output.value as { status?: string; quoteId?: string } | null;
-      if (output?.status === "quoted" && typeof output.quoteId === "string") found = output.quoteId;
+      if (quotedWith && output?.status === quotedWith && typeof output.quoteId === "string") found = output.quoteId;
     }
   }
   return found;

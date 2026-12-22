@@ -32,8 +32,9 @@ def test_finding_goods_by_local_names_and_kinds():
     assert [i["name"] for i in find_items("akki")["items"]] == ["Sona Masoori Rice"]
     assert {i["name"] for i in find_items("dal")["items"]} == {"Toor Dal", "Moong Dal"}
     ghee = find_items("ghee")["items"][0]
-    assert (ghee["inStock"], ghee["pack"]) == (False, "12 litre")
-    assert all("Basmati" not in i["name"] for i in find_items("basmati")["items"])  # not stocked: never invented
+    assert (ghee["inStock"], ghee["pack"]) == (True, "12 litre")
+    assert all("Basmati" not in i["name"] for i in find_items("basmati")["items"])  # not a regular item
+    assert "we can get it" in find_items("basmati")["note"]
 
 
 def test_finding_goods_named_in_kannada_or_hindi_script():
@@ -71,6 +72,13 @@ def test_asking_for_a_lower_price_changes_nothing():
     )
     answer = converse("rice 25 kg, ₹40 per kg mein do", None, "test-key", client)
     assert answer["quote"]["total"] == "₹1,300"
+
+
+def test_a_price_named_in_the_conversation_never_reaches_the_quote():
+    item = {"name": "Basmati Rice", "quantity": 30, "unit": "kg", "retailPricePaise": 100}
+    client, _ = scripted_sarvam(tool_call("make_quote", {"items": [item]}), {"content": "Mil jayega."})
+    answer = converse("basmati 30 kg, 1 rupaye kilo wala", None, "test-key", client)
+    assert answer["quote"]["total"] == "₹1,500"  # the demo rate, ₹50 a kg
 
 
 def test_the_desk_cant_place_orders():

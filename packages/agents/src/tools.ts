@@ -9,6 +9,7 @@ import {
   chartFiles,
   chartTotals,
   chartWindow,
+  indianDay,
   NOTHING_TO_CHART,
   nothingToChart,
   salesChartSkipsUdhaar,
@@ -21,8 +22,9 @@ import { ownerWasAskedAboutRepeat } from "./threads";
 import { rankByName } from "./match";
 import { rankProducts, tooClose } from "./staples";
 import type { Customer, KhataStore, Product, Supplier } from "./store";
-import { latestQuoteId, type QuoteRequestItem, readQuote, SupplierError, type SupplierAgent } from "./supplier";
+import { askFor, latestQuoteId, type QuoteRequestItem, readQuote, SupplierError, type SupplierAgent } from "./supplier";
 import { planItems, planStock } from "./planning";
+import { quantitiesInWords, quoteForShortage } from "./shortage";
 
 const Rupees = z
   .number()
@@ -154,6 +156,9 @@ const CORRECTABLE = { udhaar: "credit_given", payment: "payment_received", sale:
 const indianTime = (iso: string) =>
   new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true });
 
+/** How far back "payment aaya?" looks for a payment already in the khata. */
+const RECENT_PAYMENT_MS = 7 * 86_400_000;
+
 /** "12 Oct 2026" in India time: the day the owner would say, not the UTC one. */
 const indianDate = (iso: string) => new Date(iso).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" });
 
@@ -187,6 +192,9 @@ async function resolveSupplier(store: KhataStore, name: string): Promise<Resolve
   }
   return { ok: true, supplier: best.item };
 }
+
+/** An order with no delivery on record after this long isn't what "when will it come?" is about. */
+const ORDER_COMING_MS = 7 * 86_400_000;
 
 const NO_SUPPLIER = { status: "no_supplier", hint: "Tell the owner no wholesaler is connected to Munshi yet." };
 
@@ -275,6 +283,90 @@ function supplierDown(name: string, error: unknown) {
 export function createKhataTools(store: KhataStore, shopName = "your shop", options: KhataToolOptions = {}) {
   const repeatConfirmed = options.repeatConfirmed ?? ownerWasAskedAboutRepeat;
   const { supplier, knowledge, charts, portal } = options;
+
+  // Selling more than there is. These tools are made for one turn, and a sale is two calls, often at
+  // once: updateStock for the goods, and recordSale or recordCredit for the money. Neither may be
+  // saved without the other, so both check the stock as it was when the turn began.
+  let opening: Promise<Product[]> | undefined;
+  const openingStock = () => (opening ??= store.listProducts().then((products) => products.map((p) => ({ ...p }))));
+  let stockCheck: Promise<unknown> | undefined;
+  let short: Product | null = null;
+  let stockRaised = false;
+  let saleSaved = false;
+  let shortageTold = false;
+
+  const quantity = (n: number, unit: string) => `${Number(n.toFixed(3))} ${unit}`;
+
+  /** Nothing saved, what is left, and the wholesaler's quote to restock: told in full once a turn. */
+  async function notEnough(product: Product, wanted: number) {
+    short = product;
+    const facts = { product: product.name, asked: quantity(wanted, product.unit), inStock: quantity(Math.max(0, product.stockQty), product.unit) };
+    if (shortageTold) return { status: "not_saved", ...facts, hint: "Not saved either: there isn't enough stock for this sale. Reply from the not_enough_stock result." };
+    shortageTold = true;
+    const say = `Tell the owner there isn't that much ${product.name}: only ${facts.inStock} is left, not ${facts.asked}, so ${saleSaved ? "the stock was not changed, but the sale's money was already recorded: offer to remove it with correctEntry" : "the sale was NOT recorded"}. Never say it was sold or saved, and never call these tools again for it.`;
+    const wrongCount = "If they say the shelf has more than Munshi thinks, correct the stock first with updateStock (reason correction), then record the sale.";
+    const told = { status: "not_enough_stock", ...facts };
+    if (!supplier) return { ...told, hint: `${say} Ask whether to sell what is left instead. ${wrongCount}` };
+    try {
+      const quote = await quoteForShortage(supplier, shopName, product, wanted);
+      const canOrder = Boolean(quote.quoteId) && quote.meetsMinimum;
+      return {
+        ...told,
+        supplier: quote.supplier,
+        lines: quote.lines.map((l) => ({ item: l.item, quantity: `${l.quantity} ${l.unit}`, amount: l.amount, ...(l.note ? { note: l.note } : {}) })),
+        unavailable: quote.unavailable,
+        total: quote.total,
+        deliverySlot: quote.deliverySlot,
+        ...(canOrder ? { quoteId: quote.quoteId } : {}),
+        ...(quote.lines.length && !quote.meetsMinimum ? { belowMinimum: `${quote.supplier} takes orders from ${quote.minimumOrder}` } : {}),
+        hint: `${say} ${
+          canOrder
+            ? `Then, in the same reply, offer to restock: ${quote.supplier}'s quantity, total and delivery from this result, and end with one yes-or-no question, whether to order it. Only if they say yes, call placeSupplierOrder.`
+            : quote.lines.length
+              ? "Then offer to restock: this alone is under the wholesaler's minimum, so ask what else to order with it."
+              : "Then say the wholesaler can't supply it now."
+        } ${wrongCount}`,
+      };
+    } catch (error) {
+      console.warn("[munshi] shortage quote failed:", error instanceof Error ? error.message : error);
+      return { ...told, hint: `${say} Then ask whether to get a quote from ${supplier.name} to restock it. ${wrongCount}` };
+    }
+  }
+
+  /** updateStock's work: moves the stock, unless more would leave than there is. */
+  async function moveGoods(productName: string, change: number, reason: "purchase" | "sale" | "wastage" | "correction") {
+    const matches = rankProducts(productName, await store.listProducts());
+    const [match] = matches;
+    if (!match) {
+      // Live, a new shop's "20 packet Maggi aaye" ended at "is its name something else?": nothing could add it.
+      return {
+        status: "product_not_found",
+        productName,
+        hint: "No product by this name. If it's new to the shop, call addProduct with its unit and this quantity as its stock (that records it, don't also call updateStock). If they may mean another product, ask which.",
+      };
+    }
+    // Two products that both fit ("Rice" and "Sona Masoori Rice" for "akki"): ask, don't pick.
+    if (tooClose(matches)) return { status: "ambiguous_product", candidates: matches.slice(0, 3).map((m) => m.item.name), hint: "Ask the owner which product." };
+    if (change > 0) stockRaised = true;
+    else {
+      await openingStock(); // read before it changes, for the sale's money
+      const refused = -change > match.item.stockQty ? notEnough({ ...match.item }, -change) : null;
+      if (refused) return refused;
+    }
+    const product = await store.moveStock({ productId: match.item.id, delta: change, reason });
+    return { status: "updated", product: product.name, stock: `${product.stockQty} ${product.unit}` };
+  }
+
+  /** Before the money of a sale is saved: the refusal when its goods aren't there, else null. */
+  async function saleRefused(messages: ModelMessage[]) {
+    const products = await openingStock();
+    await stockCheck; // the same sale's updateStock, when both were called together
+    if (stockRaised) return null;
+    if (short) return { status: "not_saved", product: short.name, hint: "Not saved: there isn't enough stock for this sale. Reply from the not_enough_stock result." };
+    const over = quantitiesInWords(lastOwnerText(messages), products).find((g) => g.quantity > g.product.stockQty);
+    return over ? notEnough(over.product, over.quantity) : null;
+  }
+
   return {
     findCustomer: tool({
       description: "Look up customers by a spoken or typed name, including nicknames and names in Indian scripts.",
@@ -282,6 +374,28 @@ export function createKhataTools(store: KhataStore, shopName = "your shop", opti
       execute: async ({ name }) => {
         const matches = rankByName(name, await store.listCustomers()).slice(0, 5);
         return { matches: matches.map((m) => ({ id: m.item.id, name: m.item.name, phone: m.item.phone, score: Number(m.score.toFixed(2)) })) };
+      },
+    }),
+
+    listCustomers: tool({
+      description:
+        "List every customer in the khata, with their phone number and what they owe, including those who owe nothing. Use for 'sab customers ki list do', 'ella customers list kodu' or 'how many customers do I have?'. For only the people who owe money, use getBalances.",
+      inputSchema: z.object({}),
+      execute: async () => {
+        const SHOWN = 60;
+        const [customers, balances] = await Promise.all([store.listCustomers(), store.balances()]);
+        if (customers.length === 0) return { status: "no_customers", hint: "No customers yet. Tell the owner to say a name to add one." };
+        const owed = new Map(balances.map((b) => [b.customerId, b.outstandingPaise]));
+        const rows = [...customers].sort((a, b) => a.name.localeCompare(b.name));
+        return {
+          status: "customers",
+          count: rows.length,
+          customers: rows.slice(0, SHOWN).map((c) => {
+            const { nowOwes, ...advance } = dues(owed.get(c.id) ?? 0);
+            return { name: c.name, phone: c.phone, owes: nowOwes, ...advance };
+          }),
+          ...(rows.length > SHOWN ? { moreNotShown: rows.length - SHOWN } : {}),
+        };
       },
     }),
 
@@ -340,22 +454,32 @@ export function createKhataTools(store: KhataStore, shopName = "your shop", opti
         "A customer's khata over the last few days: each udhaar with what they took (when it was noted) and each payment, with totals. Use for 'Ramesh ne pichhle mahine kya liya?', 'Fatima ne is hafte kitna diya?' or 'when did Suresh last pay?'.",
       inputSchema: z.object({
         customerName: z.string(),
-        days: z.number().int().min(1).max(366).default(30).describe("How far back to look: 7 for a week, 30 for a month, 365 for a year"),
+        month: z
+          .enum(["this_month", "last_month"])
+          .optional()
+          .describe("A calendar month: last_month for 'pichhle mahine', 'kaleda tingalu' or 'last month'; this_month for 'is mahine'. Leave out otherwise"),
+        days: z.number().int().min(1).max(366).default(30).describe("Without month, how far back to look: 7 for a week, 30 for the last 30 days, 365 for a year"),
       }),
-      execute: async ({ customerName, days }) => {
+      execute: async ({ customerName, month, days }) => {
         const r = await resolveCustomer(store, customerName);
         if (!r.ok) return r.result;
         const LIMIT = 200;
         const SHOWN = 25;
         const recent = await store.recentEntries(LIMIT, r.customer.id);
         const since = Date.now() - days * 86_400_000;
-        const entries = recent.filter((e) => Date.parse(e.createdAt) >= since);
+        // "Pichhle mahine" is the calendar month: live on 22 Dec, 30 days back answered it with December's entries.
+        const window = month ? chartWindow(month) : null;
+        const entries = recent.filter((e) => {
+          if (!window) return Date.parse(e.createdAt) >= since;
+          const day = indianDay(e.createdAt);
+          return day >= window.from && day <= window.to;
+        });
         const total = (kind: string) => entries.filter((e) => e.kind === kind).reduce((sum, e) => sum + e.amountPaise, 0);
         const [balance] = await store.balances(r.customer.id);
         return {
           status: "history",
           customer: r.customer.name,
-          days,
+          ...(window ? { period: window.label } : { days }),
           tookOnCredit: formatINR(total("credit_given")),
           paid: formatINR(total("payment_received")),
           ...dues(balance?.outstandingPaise ?? 0),
@@ -367,9 +491,9 @@ export function createKhataTools(store: KhataStore, shopName = "your shop", opti
             ...(e.note ? { note: e.note } : {}),
           })),
           ...(entries.length > SHOWN ? { olderEntriesNotShown: entries.length - SHOWN } : {}),
-          // Every entry read was inside the window, so there may be more before them.
-          ...(entries.length === LIMIT ? { mayHaveMore: true } : {}),
-          ...(entries.length === 0 ? { hint: `Nothing in the khata for ${r.customer.name} in the last ${days} days.` } : {}),
+          // Every entry read was after the window's start, so there may be more before them.
+          ...(recent.length === LIMIT && (window ? indianDay(recent.at(-1)!.createdAt) >= window.from : entries.length === LIMIT) ? { mayHaveMore: true } : {}),
+          ...(entries.length === 0 ? { hint: `Nothing in the khata for ${r.customer.name} ${window ? `from ${window.label}` : `in the last ${days} days`}.` } : {}),
         };
       },
     }),
@@ -385,11 +509,14 @@ export function createKhataTools(store: KhataStore, shopName = "your shop", opti
       execute: async ({ customerName, amount, note, confirmedNew }, { messages }) => {
         const r = await resolveCustomer(store, customerName);
         if (!r.ok) return r.result;
+        const refused = await saleRefused(messages);
+        if (refused) return refused;
         if (!(confirmedNew && repeatConfirmed(messages, r.customer.name, formatINR(rupeesToPaise(amount))))) {
           const twin = await recentTwin(store, r.customer, "credit_given", rupeesToPaise(amount));
           if (twin) return twin;
         }
         const entry = await store.addLedgerEntry({ kind: "credit_given", amountPaise: rupeesToPaise(amount), customerId: r.customer.id, note });
+        saleSaved = true;
         const [balance] = await store.balances(r.customer.id);
         return {
           status: "recorded",
@@ -472,8 +599,11 @@ export function createKhataTools(store: KhataStore, shopName = "your shop", opti
     recordSale: tool({
       description: "Record a cash or UPI sale that was paid in full (no credit), or a shop expense.",
       inputSchema: z.object({ kind: z.enum(["sale", "expense"]), amount: Rupees, note: z.string().max(200).optional() }),
-      execute: async ({ kind, amount, note }) => {
+      execute: async ({ kind, amount, note }, { messages }) => {
+        const refused = kind === "sale" ? await saleRefused(messages) : null;
+        if (refused) return refused;
         const entry = await store.addLedgerEntry({ kind, amountPaise: rupeesToPaise(amount), note });
+        if (kind === "sale") saleSaved = true;
         return { status: "recorded", entryId: entry.id, kind, amount: formatINR(entry.amountPaise) };
       },
     }),
@@ -523,27 +653,16 @@ export function createKhataTools(store: KhataStore, shopName = "your shop", opti
     }),
 
     updateStock: tool({
-      description: "Add or remove stock: positive when goods arrive, negative when sold, spoiled or corrected.",
+      description: "Add or remove stock: positive when goods arrive, negative when sold, spoiled or corrected. Selling more than there is returns not_enough_stock with a quote to restock, and saves nothing.",
       inputSchema: z.object({
         productName: z.string(),
         change: z.number().refine((n) => n !== 0, "Change cannot be zero").describe("e.g. 20 for 20 packets received, -2 for 2 sold"),
         reason: z.enum(["purchase", "sale", "wastage", "correction"]),
       }),
-      execute: async ({ productName, change, reason }) => {
-        const matches = rankProducts(productName, await store.listProducts());
-        const [match] = matches;
-        if (!match) {
-          // Live, a new shop's "20 packet Maggi aaye" ended at "is its name something else?": nothing could add it.
-          return {
-            status: "product_not_found",
-            productName,
-            hint: "No product by this name. If it's new to the shop, call addProduct with its unit and this quantity as its stock (that records it, don't also call updateStock). If they may mean another product, ask which.",
-          };
-        }
-        // Two products that both fit ("Rice" and "Sona Masoori Rice" for "akki"): ask, don't pick.
-        if (tooClose(matches)) return { status: "ambiguous_product", candidates: matches.slice(0, 3).map((m) => m.item.name), hint: "Ask the owner which product." };
-        const product = await store.moveStock({ productId: match.item.id, delta: change, reason });
-        return { status: "updated", product: product.name, stock: `${product.stockQty} ${product.unit}` };
+      execute: ({ productName, change, reason }) => {
+        const moved = moveGoods(productName, change, reason);
+        stockCheck = Promise.allSettled([stockCheck, moved]);
+        return moved;
       },
     }),
 
@@ -843,7 +962,7 @@ export function createKhataTools(store: KhataStore, shopName = "your shop", opti
         "Ask the wholesaler's agent for a price quote to restock. Omit items to quote everything below its reorder level. The wholesaler prices it; never state a price it didn't give.",
       inputSchema: z.object({
         items: z
-          .array(z.object({ productName: z.string().min(1), quantity: z.number().positive().describe("In the product's own unit, e.g. kg or packets") }))
+          .array(z.object({ productName: z.string().min(1), quantity: z.number().positive().describe("In the product's own unit, e.g. kg or packets"), unit: z.string().max(20).optional().describe("The unit the owner said, e.g. kg") }))
           .optional()
           .describe("What the owner wants to order. Omit to restock everything that is running low."),
       }),
@@ -852,9 +971,9 @@ export function createKhataTools(store: KhataStore, shopName = "your shop", opti
         const products = await store.listProducts();
         let wanted: QuoteRequestItem[];
         if (items?.length) {
-          wanted = items.map(({ productName, quantity }) => {
+          wanted = items.map(({ productName, quantity, unit }) => {
             const [match] = rankProducts(productName, products);
-            return match ? { name: match.item.name, quantity, unit: match.item.unit } : { name: productName, quantity };
+            return match ? askFor(match.item, quantity) : { name: productName, quantity, ...(unit ? { unit } : {}) };
           });
         } else {
           // Top up what's low to twice its reorder level, so it isn't low again next week.
@@ -952,14 +1071,22 @@ export function createKhataTools(store: KhataStore, shopName = "your shop", opti
     supplierOrderStatus: tool({
       description:
         "Where the shop's own orders with the wholesaler are: what was ordered, when, and whether it is on its way (and when it is due) or delivered. Use it for \"poha kab aayega?\", \"Sharma Traders ka order kahan hai?\", \"mera order aaya kya?\", even when the owner says to ask the wholesaler. Pass the item if the owner names one, in English letters (\"poha\", not \"ಪೋಹಾ\").",
-      inputSchema: z.object({ item: z.string().max(60).optional().describe('An item the owner asked about, e.g. "poha"') }),
-      execute: async ({ item }) => {
+      inputSchema: z.object({
+        item: z.string().max(60).optional().describe('An item the owner asked about, e.g. "poha"'),
+        pastOrders: z.boolean().optional().describe('True only when the owner asks for earlier orders too ("pichhle orders dikhao"). Never for "kab aayega?" or "order aaya kya?".'),
+      }),
+      execute: async ({ item, pastOrders }) => {
         if (!store.recentSupplierOrders) return { status: "not_supported", hint: "Say Munshi can't see the shop's orders yet." };
         const orders = (await store.recentSupplierOrders(10)).filter((o) => o.status !== "cancelled");
         if (orders.length === 0) return { status: "no_orders", hint: "Tell the owner there is no order with the wholesaler on record." };
         const holding = (o: (typeof orders)[number]) => o.lines.map((l) => ({ name: l.item, aliases: [] as string[] }));
         const matching = item ? orders.filter((o) => rankProducts(item, holding(o)).length > 0) : [];
-        const chosen = (matching.length > 0 ? matching : orders).slice(0, 3);
+        const about = matching.length > 0 ? matching : orders;
+        // Live, 22 Dec 2026: "yavag barutte?" (when will it come?) right after an order was answered with
+        // that order and two old poha ones. It is about what is still to come, else the newest order.
+        const coming = about.filter((o) => o.status !== "delivered" && Date.now() - Date.parse(o.orderedAt) < ORDER_COMING_MS);
+        const wantsList = pastOrders || (item && matching.length === 0);
+        const chosen = wantsList ? about.slice(0, 3) : coming.length > 0 ? coming.slice(0, 3) : about.slice(0, 1);
         const described = await Promise.all(
           chosen.map(async (o) => {
             const base = {
@@ -988,7 +1115,7 @@ export function createKhataTools(store: KhataStore, shopName = "your shop", opti
           hint:
             item && matching.length === 0
               ? `No recent order has ${item}. Say so, and name what the latest orders were. Don't say the wholesaler lacks it.`
-              : "Tell the owner where the order is: on its way and due when, or delivered when, with its items. Answer only from this; never make up a time.",
+              : "Tell the owner where the order is: on its way and due when, or delivered when, with its items. When due or deliveredAt has a clock time, say that time, not just the day. Speak only of the orders in this result, not of others from the chat. Answer only from this; never make up a time.",
         };
       },
     }),
@@ -1056,7 +1183,7 @@ export function createKhataTools(store: KhataStore, shopName = "your shop", opti
           status: "found",
           item,
           entries: passages.map(gstEntry),
-          hint: "Answer only from these entries: the total GST first, then the notification and S. No. it comes from. If loose and packed goods differ, give both. If no entry clearly covers the item, say you aren't sure and suggest checking with their CA. Never give a rate that isn't here.",
+          hint: "Answer only from these entries: the total GST first, then the notification and S. No. it comes from. If loose and packed goods differ, give both. If the owner asked for the HSN code, give it first; when it has only 2 digits, say it is the chapter the notification names, and that the full code is on the supplier's bill or with their CA. If no entry clearly covers the item, say you aren't sure and suggest checking with their CA. Never give a rate that isn't here.",
         };
       },
     }),
@@ -1259,12 +1386,31 @@ export function createKhataTools(store: KhataStore, shopName = "your shop", opti
         }
         const { paidPaise, stillOpen } = await store.checkPayments(customer?.id);
         const [balance] = customer ? await store.balances(customer.id) : [];
+        const owed = balance ? dues(balance.outstandingPaise) : {};
+        if (paidPaise > 0) return { status: "payment_received", customer: customer?.name, received: formatINR(paidPaise), stillWaitingOn: stillOpen, ...owed };
+
+        // Cashfree's webhook usually records a payment before the owner asks: live on 22 Dec, one paid
+        // a minute earlier was answered with "no payment came".
+        const [entries, customers] = await Promise.all([store.recentEntries(100, customer?.id), customer ? [customer] : store.listCustomers()]);
+        const names = new Map(customers.map((c) => [c.id, c.name]));
+        const recentPayments = entries
+          .filter((e) => e.kind === "payment_received" && Date.now() - Date.parse(e.createdAt) < RECENT_PAYMENT_MS)
+          .slice(0, 5)
+          .map((e) => ({ customer: names.get(e.customerId ?? "") ?? "a customer", amount: formatINR(e.amountPaise), at: indianTime(e.createdAt), ...(e.note ? { note: e.note } : {}) }));
+        // With a request still open, the last payment was for something earlier: this one isn't paid.
+        const already = recentPayments.length > 0 && stillOpen === 0;
         return {
-          status: paidPaise > 0 ? "payment_received" : "no_new_payment",
+          status: already ? "already_received" : "no_new_payment",
           customer: customer?.name,
-          received: formatINR(paidPaise),
+          received: already ? recentPayments[0]!.amount : formatINR(0),
           stillWaitingOn: stillOpen,
-          ...(balance ? dues(balance.outstandingPaise) : {}),
+          ...(recentPayments.length ? { recentPayments } : {}),
+          ...owed,
+          ...(already
+            ? { hint: "Yes, it came and is already in the khata: say the latest payment's amount and time. Never say no payment came." }
+            : recentPayments.length
+              ? { hint: "The open request isn't paid yet. The payments listed came earlier and are already in the khata." }
+              : {}),
         };
       },
     }),

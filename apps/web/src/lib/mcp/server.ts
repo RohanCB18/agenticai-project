@@ -12,6 +12,7 @@ type Annotations = { readOnlyHint?: boolean; destructiveHint?: boolean; idempote
 /** What each exposed tool is called in a host's UI, and how hosts should treat it. */
 const EXPOSED: Record<string, { title: string; annotations: Annotations }> = {
   getBalances: { title: "Who owes what", annotations: { readOnlyHint: true } },
+  listCustomers: { title: "All customers", annotations: { readOnlyHint: true } },
   findCustomer: { title: "Find a customer", annotations: { readOnlyHint: true } },
   getStock: { title: "Check stock", annotations: { readOnlyHint: true } },
   paymentHabits: { title: "When a customer usually pays", annotations: { readOnlyHint: true } },
@@ -47,7 +48,7 @@ function instructions(shopName: string) {
   return [
     `Munshi keeps the khata (credit ledger), sales and stock of ${shopName}, a small shop in India. Amounts are in rupees.`,
     "Use getBalances, getStock and findCustomer for facts; never guess what someone owes. For an overview of who owes what, showKhata shows an interactive card.",
-    "If a tool returns customer_not_found, ambiguous_customer, product_not_found, ambiguous_product, exceeds_balance or possible_repeat, ask the owner instead of retrying with a guess.",
+    "If a tool returns customer_not_found, ambiguous_customer, product_not_found, ambiguous_product, exceeds_balance, not_enough_stock or possible_repeat, ask the owner instead of retrying with a guess.",
     "possible_repeat means the same entry was saved minutes ago: call again with confirmedNew: true only after the owner says it is a new one.",
     "sendPaymentLink sends the customer a real UPI payment link. Confirm the customer and amount with the owner first.",
     "Customer names may be in any Indian language or script; pass them as the owner said them.",

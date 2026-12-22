@@ -156,6 +156,28 @@ describe("checkPayment", () => {
     expect(out).toMatchObject({ status: "payment_received", customer: "Fatima", received: "₹200", nowOwes: "₹500" });
   });
 
+  it("says yes when the webhook already recorded the payment", async () => {
+    await tools.recordCredit.execute!({ customerName: "Fatima", amount: 550 }, ctx);
+    const fatima = store.customers.find((c) => c.name === "Fatima")!;
+    await store.addLedgerEntry({ kind: "payment_received", amountPaise: 55000, customerId: fatima.id, note: "UPI via Cashfree payment link" });
+    store.nextCheck = { paidPaise: 0, stillOpen: 0 };
+    const paid = { customer: "Fatima", amount: "₹550" };
+    expect(await tools.checkPayment.execute!({ customerName: "Fatima" }, ctx)).toMatchObject({ status: "already_received", received: "₹550", nowOwes: "₹0", recentPayments: [paid] });
+    expect(await tools.checkPayment.execute!({}, ctx)).toMatchObject({ status: "already_received", recentPayments: [paid] });
+    // A newer link still waiting: that one isn't paid, whatever came before.
+    store.nextCheck = { paidPaise: 0, stillOpen: 1 };
+    expect(await tools.checkPayment.execute!({ customerName: "Fatima" }, ctx)).toMatchObject({ status: "no_new_payment", stillWaitingOn: 1, recentPayments: [paid] });
+  });
+
+  it("doesn't count an old payment as the one asked about", async () => {
+    const fatima = store.customers.find((c) => c.name === "Fatima")!;
+    await store.addPastEntry({ kind: "payment_received", amountPaise: 10000, customerId: fatima.id }, 20);
+    store.nextCheck = { paidPaise: 0, stillOpen: 0 };
+    const out = await tools.checkPayment.execute!({ customerName: "Fatima" }, ctx);
+    expect(out).toMatchObject({ status: "no_new_payment" });
+    expect(out).not.toHaveProperty("recentPayments");
+  });
+
   it("says so when nothing new arrived, with or without a name", async () => {
     store.nextCheck = { paidPaise: 0, stillOpen: 2 };
     const out = await tools.checkPayment.execute!({}, ctx);
@@ -221,6 +243,23 @@ describe("updateCustomer", () => {
   });
 });
 
+describe("listCustomers", () => {
+  it("lists every customer, also those who owe nothing", async () => {
+    const fatima = store.customers.find((c) => c.name === "Fatima")!;
+    await store.addLedgerEntry({ kind: "credit_given", amountPaise: 12000, customerId: fatima.id });
+    const out = (await tools.listCustomers.execute!({}, ctx)) as { count: number; customers: { name: string; owes: string }[] };
+    expect(out.count).toBe(store.customers.length);
+    expect(out.customers.map((c) => c.name).sort()).toEqual(store.customers.map((c) => c.name).sort());
+    expect(out.customers.find((c) => c.name === "Fatima")).toMatchObject({ owes: "₹120" });
+    expect(out.customers.some((c) => c.owes === "₹0")).toBe(true);
+  });
+
+  it("says when there are none yet", async () => {
+    store.customers = [];
+    expect(await tools.listCustomers.execute!({}, ctx)).toMatchObject({ status: "no_customers" });
+  });
+});
+
 describe("customerHistory", () => {
   it("lists what a customer took and paid in the window, newest first, with totals", async () => {
     const fatima = store.customers.find((c) => c.name === "Fatima")!;
@@ -237,6 +276,24 @@ describe("customerHistory", () => {
     ]);
     // A year back includes the rice and dal.
     expect(await tools.customerHistory.execute!({ customerName: "Fatima", days: 365 }, ctx)).toMatchObject({ tookOnCredit: "₹620" });
+  });
+
+  it("answers last month with the calendar month, not the last 30 days", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-22T11:46:00Z"), toFake: ["Date"] });
+    try {
+      const fatima = store.customers.find((c) => c.name === "Fatima")!;
+      const add = async (amountPaise: number, at: string) => {
+        (await store.addLedgerEntry({ kind: "credit_given", amountPaise, customerId: fatima.id })).createdAt = at;
+      };
+      await add(10000, "2026-11-30T18:00:00Z"); // 11:30 pm on 30 Nov in India
+      await add(20000, "2026-11-30T19:00:00Z"); // 12:30 am on 1 Dec
+      await add(40000, "2026-12-22T06:00:00Z");
+      const ask = (month: "last_month" | "this_month") => tools.customerHistory.execute!({ customerName: "Fatima", month, days: 30 }, ctx);
+      expect(await ask("last_month")).toMatchObject({ period: "1 Nov 2026 to 30 Nov 2026", tookOnCredit: "₹100" });
+      expect(await ask("this_month")).toMatchObject({ period: "1 Dec 2026 to 22 Dec 2026", tookOnCredit: "₹600" });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("dates entries in India time", async () => {

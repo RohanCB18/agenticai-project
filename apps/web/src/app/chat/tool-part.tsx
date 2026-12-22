@@ -23,6 +23,7 @@ const LABELS: Record<string, string> = {
   recordPayment: "Payment",
   recordSale: "Sale or expense",
   getBalances: "Dues",
+  listCustomers: "All customers",
   getStock: "Stock",
   updateStock: "Stock change",
   addProduct: "New product",
@@ -161,6 +162,32 @@ function output(name: string, out: Record<string, unknown>): ReactNode {
   if (out.status === "customer_not_found") return <p>No customer called “{String(out.name)}” yet.</p>;
   if (out.status === "ambiguous_customer") return <p>Which one: {(out.candidates as string[]).join(", ")}?</p>;
 
+  if (out.status === "not_enough_stock") {
+    const lines = (out.lines ?? []) as { item: string; quantity: string; amount: string }[];
+    return (
+      <div className="flex flex-col gap-1">
+        <p className="font-medium text-danger">Not enough stock, so nothing was saved</p>
+        <p>
+          {String(out.product)}: {String(out.inStock)} left, {String(out.asked)} asked
+        </p>
+        {lines.length ? (
+          <div className="mt-1 flex flex-col gap-0.5 border-t border-line pt-2">
+            <p className="font-medium">Restock from {String(out.supplier)}</p>
+            {lines.map((line) => (
+              <p key={line.item}>
+                {line.item}: {line.quantity}, {line.amount}
+              </p>
+            ))}
+            <p className="font-medium">
+              Total {String(out.total)}, delivery {String(out.deliverySlot)}
+            </p>
+            {out.belowMinimum ? <p className="text-muted">{String(out.belowMinimum)}</p> : null}
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+
   if (name === "getBalances") {
     const rows = out.customers as { name: string; owes: string }[];
     return (
@@ -175,6 +202,26 @@ function output(name: string, out: Record<string, unknown>): ReactNode {
           <span>Total</span>
           <span className="font-mono tabular-nums">{String(out.total)}</span>
         </div>
+      </div>
+    );
+  }
+
+  if (name === "listCustomers" && out.status === "customers") {
+    const rows = out.customers as { name: string; phone: string | null; owes: string; advance?: string }[];
+    return (
+      <div className="flex flex-col gap-1">
+        {rows.map((r, i) => (
+          <div key={`${r.name}-${i}`} className="flex justify-between gap-6">
+            <span>
+              {r.name}
+              {r.phone ? <span className="text-muted"> {r.phone}</span> : null}
+            </span>
+            <span className="font-mono tabular-nums">{r.advance ? `${r.advance} advance` : r.owes}</span>
+          </div>
+        ))}
+        <p className="mt-1 border-t border-line pt-1 font-medium">
+          {String(out.count)} {out.count === 1 ? "customer" : "customers"}
+        </p>
       </div>
     );
   }
@@ -207,6 +254,8 @@ function output(name: string, out: Record<string, unknown>): ReactNode {
   }
 
   if (name === "checkPayment" && typeof out.received === "string") {
+    const [last] = (out.recentPayments ?? []) as { customer: string; amount: string; at: string }[];
+    if (out.status === "already_received" && last) return <p>{`${last.customer} paid ${last.amount} on ${last.at}`}</p>;
     return <p>{out.status === "payment_received" ? `${out.received} received` : "No new payment yet"}</p>;
   }
 
@@ -274,7 +323,7 @@ function output(name: string, out: Record<string, unknown>): ReactNode {
   }
 
   if (name === "lookupGst" && out.status === "found") {
-    const entries = (out.entries ?? []) as { item: string | null; gst?: string; citation: string | null; sources: { url: string }[] }[];
+    const entries = (out.entries ?? []) as { item: string | null; hsn?: string | null; gst?: string; citation: string | null; sources: { url: string }[] }[];
     return (
       <ul className="flex flex-col gap-2">
         {entries.slice(0, 3).map((entry, i) => (
@@ -283,6 +332,7 @@ function output(name: string, out: Record<string, unknown>): ReactNode {
               <span className="line-clamp-2">{entry.item}</span>
               {entry.gst ? <span className="shrink-0 font-mono font-medium tabular-nums">{entry.gst}</span> : null}
             </div>
+            {entry.hsn ? <span className="text-xs font-medium">HSN {entry.hsn}</span> : null}
             {entry.sources[0] ? (
               <a href={entry.sources[0].url} target="_blank" rel="noreferrer" className="text-xs text-accent underline">
                 {entry.citation}
@@ -299,7 +349,7 @@ function output(name: string, out: Record<string, unknown>): ReactNode {
     return (
       <div className="flex flex-col gap-1">
         <p className="font-medium">
-          {String(out.customer)}, last {String(out.days)} days: took {String(out.tookOnCredit)}, paid {String(out.paid)}
+          {String(out.customer)}, {out.period ? String(out.period) : `last ${String(out.days)} days`}: took {String(out.tookOnCredit)}, paid {String(out.paid)}
         </p>
         {entries.map((entry, i) => (
           <div key={`${entry.date}-${i}`} className="flex justify-between gap-4">

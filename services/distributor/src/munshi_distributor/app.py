@@ -47,7 +47,8 @@ def agent_card() -> AgentCard:
         name=settings.name,
         description=(
             f"Kirana wholesaler agent for {SUPPLIER}. Quotes reorders (rice, dal, sugar, oil, atta, "
-            "Maggi and more) in whole packs, and confirms orders for delivery the next working morning. "
+            "Maggi and more) in whole packs, gets in any other item a shop asks for, and confirms orders for "
+            "delivery the next working morning. "
             f"Minimum order {rupees(MIN_ORDER_PAISE)}. Prices come from the wholesaler's price list "
             "and are not negotiated."
         ),
@@ -65,7 +66,9 @@ def agent_card() -> AgentCard:
                 name="Quote a reorder",
                 description=(
                     'Send {"action": "quote", "items": [{"name": "rice", "quantity": 25, "unit": "kg"}], '
-                    '"shop": {"name": "..."}} or plain text. Returns priced lines rounded up to whole packs, '
+                    '"shop": {"name": "..."}} or plain text. For goods outside the price list, an item may carry '
+                    '"retailPricePaise" (the shop\'s selling price per unit) to be priced from. Returns priced lines '
+                    'rounded up to whole packs, '
                     "items it can't supply, the total, the delivery slot and a signed quoteId valid for 24 hours."
                 ),
                 tags=["ordering", "pricing", "fmcg", "kirana"],

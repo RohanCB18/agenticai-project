@@ -30,7 +30,7 @@ const TYPES: Record<string, string> = { credit_given: "udhaar", payment_received
 const KINDS: LedgerKind[] = ["sale", "credit_given", "payment_received", "expense", "supplier_payment"];
 
 /** "2026-11-19" in India time: the day the owner would say. */
-const indianDay = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+export const indianDay = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
 /** "2026-11-21" moved by `days`. */
 function addDays(day: string, days: number) {

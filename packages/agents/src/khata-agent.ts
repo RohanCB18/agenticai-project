@@ -8,7 +8,7 @@ import { chosenLanguageRule, standingLanguage } from "./language-choice";
 import type { KhataStore } from "./store";
 import type { SupplierAgent } from "./supplier";
 import { findMentions, type Mention, mentionsHint, mentionsNote } from "./mentions";
-import { completedActions, reportsEntry } from "./receipts";
+import { completedActions, heldBack, reportsEntry } from "./receipts";
 import { forgetOldToolResults } from "./threads";
 import { createKhataTools, paymentLinkApproval } from "./tools";
 import type { DetectedLanguage } from "./voice";
@@ -83,7 +83,7 @@ function withClosingNote(model: LanguageModelV4, note: string) {
 export const RECORD_IT_NOTE =
   "The owner's latest message reports money or goods changing hands. Record it with the right tool before answering anything else; the tool says if it looks like a repeat. Only if it is clearly a question about an old entry, ask instead.";
 
-/** True once this turn saved an entry, or a tool asked whether it was a repeat. */
+/** True once this turn saved an entry, or a tool held it back (a repeat, or not enough stock). */
 function entrySettledThisTurn(messages: ModelMessage[]) {
   let lastOwner = messages.length - 1;
   while (lastOwner >= 0 && messages[lastOwner]!.role !== "user") lastOwner--;
@@ -91,7 +91,7 @@ function entrySettledThisTurn(messages: ModelMessage[]) {
   const asked = turn.some(
     (message) =>
       message.role === "tool" &&
-      message.content.some((part) => part.type === "tool-result" && part.output.type === "json" && (part.output.value as { status?: unknown } | null)?.status === "possible_repeat"),
+      message.content.some((part) => part.type === "tool-result" && part.output.type === "json" && heldBack(part.output.value)),
   );
   return asked || completedActions(turn).length > 0;
 }

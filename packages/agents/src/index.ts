@@ -19,6 +19,7 @@ export * from "./supplier";
 export * from "./charts";
 export * from "./browser";
 export * from "./restock";
+export * from "./shortage";
 export * from "./deliveries";
 export * from "./learning";
 export * from "./planning";

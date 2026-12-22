@@ -41,8 +41,8 @@ class WholesalerState(TypedDict, total=False):
 
 
 UNITS = r"kg|kgs|kilo|kilos|packets?|pkts?|pcs|pieces?|litres?|liters?|box(?:es)?|bags?"
-QTY_FIRST = re.compile(rf"(\d+(?:\.\d+)?)\s*(?:{UNITS})?\s+(?:of\s+)?(\D+?)", re.IGNORECASE)  # "10 kg rice"
-NAME_FIRST = re.compile(rf"(\D+?)\s+(\d+(?:\.\d+)?)\s*(?:{UNITS})?", re.IGNORECASE)  # "rice 10 kg"
+QTY_FIRST = re.compile(rf"(?P<n>\d+(?:\.\d+)?)\s*(?P<unit>{UNITS})?\s+(?:of\s+)?(?P<name>\D+?)", re.IGNORECASE)  # "10 kg rice"
+NAME_FIRST = re.compile(rf"(?P<name>\D+?)\s+(?P<n>\d+(?:\.\d+)?)\s*(?P<unit>{UNITS})?", re.IGNORECASE)  # "rice 10 kg"
 JWT = re.compile(r"[\w-]+\.[\w-]+\.[\w-]+")
 
 
@@ -53,10 +53,9 @@ def parse_items(text: str) -> list[dict[str, Any]]:
         chunk = re.sub(
             r"^(please\s+)?(quote|send|need|want)\s*(for|me)?\s*", "", chunk.strip(), flags=re.IGNORECASE
         ).strip()
-        if match := QTY_FIRST.fullmatch(chunk):
-            items.append({"name": match.group(2).strip(), "quantity": float(match.group(1))})
-        elif match := NAME_FIRST.fullmatch(chunk):
-            items.append({"name": match.group(1).strip(), "quantity": float(match.group(2))})
+        if match := QTY_FIRST.fullmatch(chunk) or NAME_FIRST.fullmatch(chunk):
+            item = {"name": match["name"].strip(), "quantity": float(match["n"])}
+            items.append({**item, "unit": match["unit"]} if match["unit"] else item)
     return items
 
 

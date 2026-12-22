@@ -46,7 +46,7 @@ async def test_quote_then_order_over_a2a():
     items = [
         {"name": "Rice", "quantity": 20, "unit": "kg"},
         {"name": "Maggi", "quantity": 30},
-        {"name": "Ghee", "quantity": 2},
+        {"name": "Colgate Toothpaste", "quantity": 10, "unit": "piece", "retailPricePaise": 10500},
     ]
     quote, summary = await _send(
         new_data_part({"action": "quote", "items": items, "shop": {"name": "Sri Ganesh Stores"}})
@@ -55,23 +55,25 @@ async def test_quote_then_order_over_a2a():
     assert [(line["item"], line["quantity"]) for line in quote["lines"]] == [
         ("Sona Masoori Rice", 25),
         ("Maggi Noodles", 48),
+        ("Colgate Toothpaste", 10),
     ]
-    assert quote["total"] == "₹1,876"  # 25 kg x ₹52 + 48 x ₹12
-    assert quote["unavailable"] == [{"requested": "Ghee", "item": "Amul Ghee", "reason": "out of stock this week"}]
-    assert "Total ₹1,876" in summary
+    assert quote["total"] == "₹2,766"  # 25 kg x ₹52 + 48 x ₹12 + 10 x ₹89
+    assert quote["unavailable"] == []
+    assert "Total ₹2,766" in summary
 
     order, summary = await _send(new_data_part({"action": "order", "quoteId": quote["quoteId"]}))
     assert order["status"] == "confirmed"
     assert order["orderId"].startswith("ST-")
-    assert order["total"] == "₹1,876"
+    assert order["total"] == "₹2,766"
     again, _ = await _send(new_data_part({"action": "order", "quoteId": quote["quoteId"]}))
     assert again["orderId"] == order["orderId"]  # placing the same quote twice is one order
 
 
 async def test_plain_text_from_any_agent():
     quote, _ = await _send(new_text_part("Please quote 25 kg rice, 10 kg toor dal and 2 kg caviar"))
-    assert [line["sku"] for line in quote["lines"]] == ["RICE-SM", "DAL-TOOR"]
-    assert quote["unavailable"] == [{"requested": "caviar", "reason": "not in our catalogue"}]
+    assert [line["sku"] for line in quote["lines"]] == ["RICE-SM", "DAL-TOOR", "SPECIAL"]
+    assert (quote["lines"][2]["item"], quote["lines"][2]["quantity"], quote["lines"][2]["unit"]) == ("caviar", 2, "kg")
+    assert quote["unavailable"] == []
 
 
 async def test_a_forged_quote_is_refused():

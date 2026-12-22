@@ -119,16 +119,18 @@ export function claimsUnbackedAction(reply: string, actions: Action[], repeatAsk
   return !repeatAsked && actions.length === 0 && CLAIMS.some((pattern) => pattern.test(reply));
 }
 
-const isRepeat = (output: unknown) => (output as { status?: unknown } | null)?.status === "possible_repeat";
+/** Outcomes where a tool saved nothing on purpose, and the reply says so: "yeh pehle hua tha, naya hai?", "utna stock nahi hai". */
+const HELD_BACK = new Set<unknown>(["possible_repeat", "not_enough_stock"]);
+export const heldBack = (output: unknown) => HELD_BACK.has((output as { status?: unknown } | null)?.status);
 
-/** True when a tool in these messages found the entry already saved and asked the owner about it. */
+/** True when a tool in these messages held an entry back: already saved, or more goods than the shop has. */
 export function askedAboutRepeat(messages: ModelMessage[]): boolean {
-  return messages.some((m) => m.role === "tool" && m.content.some((part) => part.type === "tool-result" && part.output.type === "json" && isRepeat(part.output.value)));
+  return messages.some((m) => m.role === "tool" && m.content.some((part) => part.type === "tool-result" && part.output.type === "json" && heldBack(part.output.value)));
 }
 
 /** The same, in a web chat message's tool parts. */
 export function askedAboutRepeatInParts(parts: readonly MessagePart[]): boolean {
-  return parts.some((part) => part.type.startsWith("tool-") && part.state === "output-available" && isRepeat(part.output));
+  return parts.some((part) => part.type.startsWith("tool-") && part.state === "output-available" && heldBack(part.output));
 }
 
 /** The closing note for a retry after an unbacked claim. */
@@ -185,6 +187,6 @@ export function replyFooter(turn: { ownerText: string; reply: string; actions: A
   const receipts = receiptLines(turn.actions);
   if (turn.awaitingApproval || turn.reply.includes(NOTHING_SAVED)) return { receipts, notice: null };
   if (claimsUnbackedAction(turn.reply, turn.actions, turn.repeatAsked)) return { receipts, notice: NOTHING_SAVED };
-  if (missedEntry(turn.ownerText, turn.reply, turn.actions)) return { receipts, notice: NOT_RECORDED };
+  if (!turn.repeatAsked && missedEntry(turn.ownerText, turn.reply, turn.actions)) return { receipts, notice: NOT_RECORDED };
   return { receipts, notice: null };
 }

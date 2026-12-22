@@ -1,5 +1,5 @@
 import type { Product } from "./store";
-import type { QuoteRequestItem } from "./supplier";
+import { askFor, type QuoteRequestItem } from "./supplier";
 
 // Planning stock for a goal ("weekend aa raha hai, stock tayyar karo"): plain code works out, for
 // every product, how fast it has been selling, how much the coming days will take, and how much to
@@ -48,4 +48,4 @@ export function planStock(products: Product[], sold: Map<string, number>, days: 
   return lines.sort((a, b) => daysLeft(a) - daysLeft(b));
 }
 
-export const planItems = (plan: PlanLine[]): QuoteRequestItem[] => plan.map((l) => ({ name: l.product.name, quantity: l.order, unit: l.product.unit }));
+export const planItems = (plan: PlanLine[]): QuoteRequestItem[] => plan.map((l) => askFor(l.product, l.order));

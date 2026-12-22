@@ -96,9 +96,9 @@ export function forgetOldToolResults(messages: ModelMessage[]): ModelMessage[] {
 }
 
 function isOpenQuestion(output: { type: string; value?: unknown }) {
-  // A possible repeat and a supplier quote both wait for the owner's answer in their next message.
+  // A possible repeat, a supplier quote, and a sale held back with a quote to restock all wait for the owner's answer in their next message.
   const status = output.type === "json" ? (output.value as { status?: unknown } | null)?.status : undefined;
-  return status === "possible_repeat" || status === "quoted";
+  return status === "possible_repeat" || status === "quoted" || status === "not_enough_stock";
 }
 
 /**

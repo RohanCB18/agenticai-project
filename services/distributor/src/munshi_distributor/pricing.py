@@ -16,7 +16,8 @@ from datetime import UTC, date, datetime, timedelta, timezone
 
 import jwt
 
-from munshi_distributor.catalog import find_item
+from munshi_distributor import catalog
+from munshi_distributor.catalog import find_item, same_unit, special_item
 
 SUPPLIER = "Sharma Traders"
 MIN_ORDER_PAISE = 100_000  # ₹1,000
@@ -96,7 +97,11 @@ def delivered_at(ordered: datetime) -> datetime:
 
 
 def quote(items: list[dict], shop: str | None, now: datetime | None = None) -> dict:
-    """Prices the requested items. Unknown or out-of-stock items are listed, never guessed at."""
+    """
+    Prices the requested items. Goods on the price list always get its price. Anything else is got in
+    for the shop (special_item), priced from the shop's own selling price when it sends one
+    ("retailPricePaise", per unit), so that field never changes what a listed item costs.
+    """
     now = now or datetime.now(UTC)
     lines, unavailable = [], []
     for requested in items:
@@ -106,14 +111,18 @@ def quote(items: list[dict], shop: str | None, now: datetime | None = None) -> d
             unavailable.append({"requested": name or "?", "reason": "needs a name and a quantity above zero"})
             continue
         item = find_item(name)
-        if item is None:
-            unavailable.append({"requested": name, "reason": "not in our catalogue"})
-            continue
-        if item.stock < item.pack:
+        unit, retail = str(requested.get("unit") or ""), requested.get("retailPricePaise")
+        # A shop that counts Parle-G by the box can't add packets to its stock: give it boxes, at a
+        # price for a box. Without the shop's price for that unit, the list's own unit stands.
+        if item is None or (unit and retail and not same_unit(unit, item.unit)):
+            item = special_item(name, unit, retail)
+        limited = not catalog.UNLIMITED_STOCK and item.sku != "SPECIAL"
+        if limited and item.stock < item.pack:
             unavailable.append({"requested": name, "item": item.name, "reason": "out of stock this week"})
             continue
         packs = math.ceil(quantity / item.pack)
-        packs = min(packs, item.stock // item.pack)
+        if limited:
+            packs = min(packs, item.stock // item.pack)
         units = packs * item.pack
         line = {
             "requested": name,
@@ -131,6 +140,8 @@ def quote(items: list[dict], shop: str | None, now: datetime | None = None) -> d
             line["note"] = f"only {units} {item.unit} in stock"
         elif units > quantity:
             line["note"] = f"rounded up to whole packs of {item.pack_label}"
+        if item.note:
+            line["note"] = item.note
         lines.append(line)
 
     subtotal = sum(line["amountPaise"] for line in lines)

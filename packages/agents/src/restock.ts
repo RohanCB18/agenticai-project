@@ -1,5 +1,5 @@
 import type { Product } from "./store";
-import { type QuoteRequestItem, quoteLines, type SupplierOrder, type SupplierQuote } from "./supplier";
+import { askFor, type QuoteRequestItem, quoteLines, type SupplierOrder, type SupplierQuote } from "./supplier";
 
 // Restocking on Munshi's own initiative. When a sale takes something to its alert level, Munshi
 // asks once, with the wholesaler's signed quote, and one "haan" (tapped, typed or said) orders
@@ -50,7 +50,7 @@ export function lowProducts(products: Product[]) {
 }
 
 /** What to ask the wholesaler for one product: topped up to twice its alert level, so it isn't low again next week. */
-export const topUpItem = (p: Product): QuoteRequestItem => ({ name: p.name, quantity: Math.max((p.reorderLevel ?? 0) * 2 - p.stockQty, 1), unit: p.unit });
+export const topUpItem = (p: Product): QuoteRequestItem => askFor(p, Math.max((p.reorderLevel ?? 0) * 2 - p.stockQty, 1));
 
 /** What to ask the wholesaler for: each low product topped up to twice its alert level. */
 export function restockItems(products: Product[]): QuoteRequestItem[] {
