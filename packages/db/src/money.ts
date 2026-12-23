@@ -11,14 +11,11 @@ export function paiseToRupees(paise: Paise): number {
   return paise / 100;
 }
 
-const inr = new Intl.NumberFormat("en-IN", {
-  style: "currency",
-  currency: "INR",
-  maximumFractionDigits: 2,
-  minimumFractionDigits: 0,
-});
+const inr = (decimals: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+const whole = inr(0);
+const withPaise = inr(2);
 
-/** Formats paise in Indian grouping, e.g. 12345600 -> "₹1,23,456". */
+/** Formats paise in Indian grouping, with the paise in full if there are any: "₹1,23,456", "₹5,762.40". */
 export function formatINR(paise: Paise): string {
-  return inr.format(paiseToRupees(paise));
+  return (Math.round(paise) % 100 === 0 ? whole : withPaise).format(paiseToRupees(paise));
 }

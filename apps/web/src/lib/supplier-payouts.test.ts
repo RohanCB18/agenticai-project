@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getLink, paidOnLinkOrders } from "./cashfree";
 import { getTransfer, type Transfer } from "./cashfree-payouts";
 import { notifyOwner } from "./payments";
-import { linkOutcome, maskedAccount, payoutNotice, reconcilePayouts, sendFromBalance, settleSupplierLink, watchPayouts, whyNotPaid } from "./supplier-payouts";
+import { checkTransfer, linkOutcome, maskedAccount, payoutNotice, reconcilePayouts, sendFromBalance, settleSupplierLink, watchPayouts, whyNotPaid } from "./supplier-payouts";
 
 vi.mock("./cashfree", async (original) => ({
   ...(await original<typeof import("./cashfree")>()),
@@ -37,7 +37,7 @@ function fakeDb(payouts: Row[]) {
   };
   const rpc = async (_name: string, args: { p_transfer_id: string; p_status: string; p_status_code: string | null; p_status_description: string | null }) => {
     const row = payouts.find((p) => p.transfer_id === args.p_transfer_id)!;
-    const changed = row.status === "pending" && args.p_status !== "pending";
+    const changed = (row.status === "pending" && args.p_status !== "pending") || (row.status === "success" && args.p_status === "reversed");
     if (changed) Object.assign(row, { status: args.p_status, status_code: args.p_status_code, status_description: args.p_status_description });
     return { data: [{ merchant_id: row.merchant_id, supplier_id: "sup_1", supplier_name: "SHARMA TRADERS", amount_paise: row.amount_paise, status: row.status, changed }], error: null };
   };
@@ -192,6 +192,49 @@ describe("paying from the balance", () => {
     const get = vi.fn(async () => transfer("PENDING"));
     expect(await sendFromBalance(input, { create: vi.fn(async () => transfer("RECEIVED")), get, sleep, waitMs: 6_000, everyMs: 2_000 })).toMatchObject({ status: "pending" });
     expect(get).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("checkTransfer, for a webhook whose signature didn't match", () => {
+  const paying = (status: string) => {
+    payouts.push({ merchant_id: "m1", transfer_id: "munshi_xfer", provider: "payouts", status, amount_paise: 576240, created_at: minutesAgo(1) });
+    return payouts.at(-1)!;
+  };
+
+  it("records what Cashfree itself says, and tells the owner once", async () => {
+    const row = paying("pending");
+    vi.mocked(getTransfer).mockResolvedValue({ ...transfer("SUCCESS"), transfer_utr: "UTR9" });
+    expect(await checkTransfer(db, "munshi_xfer")).toBe(true);
+    expect(await checkTransfer(db, "munshi_xfer")).toBe(true); // Cashfree repeats webhooks
+    expect(row.status).toBe("success");
+    expect(vi.mocked(notifyOwner).mock.calls.map(([, , notice]) => notice)).toEqual(["✅ Paid SHARMA TRADERS ₹5,762.40 from your Cashfree balance. UTR UTR9."]);
+  });
+
+  it("notices a payment the bank sent back after it had gone through", async () => {
+    const row = paying("success");
+    vi.mocked(getTransfer).mockResolvedValue(transfer("REVERSED"));
+    await checkTransfer(db, "munshi_xfer");
+    expect(row.status).toBe("reversed");
+    expect(vi.mocked(notifyOwner).mock.calls[0]![2]).toContain("sent back the ₹5,762.40 payment");
+  });
+
+  it("changes nothing on a forged one: Cashfree says it is still on its way, or it isn't Munshi's", async () => {
+    const row = paying("pending");
+    vi.mocked(getTransfer).mockResolvedValue(transfer("PENDING"));
+    expect(await checkTransfer(db, "munshi_xfer")).toBe(true);
+    expect(row.status).toBe("pending");
+    vi.mocked(getTransfer).mockClear();
+    expect(await checkTransfer(db, "someone_elses")).toBe(false);
+    expect(await checkTransfer(db, "munshi_link1")).toBe(false); // a payment page, not a transfer
+    expect(getTransfer).not.toHaveBeenCalled();
+    expect(notifyOwner).not.toHaveBeenCalled();
+  });
+
+  it("fails when Cashfree can't be asked, so the webhook is sent again", async () => {
+    const row = paying("pending");
+    vi.mocked(getTransfer).mockRejectedValue(new Error("Cashfree Payouts transfer status didn't answer within 15 s"));
+    await expect(checkTransfer(db, "munshi_xfer")).rejects.toThrow("didn't answer");
+    expect(row.status).toBe("pending");
   });
 });
 

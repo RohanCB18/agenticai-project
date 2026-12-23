@@ -13,6 +13,12 @@ describe("money", () => {
 
   it("formats with Indian digit grouping", () => {
     expect(formatINR(12345600)).toBe("₹1,23,456");
+    expect(formatINR(0)).toBe("₹0");
+  });
+
+  it("shows paise in full, never ₹5,762.4", () => {
+    expect(formatINR(576240)).toBe("₹5,762.40");
+    expect(formatINR(-576205)).toBe("-₹5,762.05");
   });
 
   it("rejects non-finite input", () => {

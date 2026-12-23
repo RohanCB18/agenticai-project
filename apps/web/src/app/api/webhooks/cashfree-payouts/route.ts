@@ -2,7 +2,7 @@ import { after } from "next/server";
 import { payoutDelivery, payoutsConfigured, refusedShape } from "@/lib/cashfree-payouts";
 import { notifyOwner } from "@/lib/payments";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { payoutNotice, settlePayout } from "@/lib/supplier-payouts";
+import { checkTransfer, payoutNotice, settlePayout } from "@/lib/supplier-payouts";
 
 /**
  * Cashfree Payouts webhooks (version V2). When a supplier payment lands, fails or is sent back,
@@ -19,13 +19,15 @@ export async function POST(request: Request) {
   // Logged, so a webhook that never comes (or is refused) shows up in the logs.
   console.info(`[munshi] payouts webhook: ${delivery.kind === "event" ? `${delivery.event.transferId} ${delivery.event.status} (${delivery.event.statusCode ?? "-"})` : delivery.kind}`);
   if (delivery.kind === "ignore") return Response.json({ ignored: true });
-  if (delivery.kind === "reject") {
+  const db = createAdminClient();
+  if (delivery.kind === "unverified") {
+    // If Cashfree can't be asked right now this fails, and Cashfree sends the update again later.
+    if (await checkTransfer(db, delivery.transferId)) return Response.json({ ok: true });
     console.warn(`[munshi] payouts webhook refused: ${refusedShape(raw, request.headers)}`);
     return new Response("Invalid signature", { status: 401 });
   }
 
   const { event } = delivery;
-  const db = createAdminClient();
   const settled = await settlePayout(db, event);
   if (!settled) return Response.json({ ignored: "unknown transfer" });
 

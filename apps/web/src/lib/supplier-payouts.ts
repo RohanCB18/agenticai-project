@@ -162,6 +162,23 @@ export async function reconcilePayouts(admin: SupabaseClient, merchantId: string
   return waiting;
 }
 
+/**
+ * A transfer update whose signature didn't match (see payoutDelivery). Nothing in it is believed: if
+ * it names one of Munshi's own transfers, Cashfree is asked about that transfer and its answer is
+ * recorded. This is also how a payment the bank sent back later is noticed: the checks above stop
+ * once it has gone through. False if the transfer isn't Munshi's.
+ */
+export async function checkTransfer(admin: SupabaseClient, transferId: string): Promise<boolean> {
+  const { data: row, error } = await admin.from("supplier_payouts").select("status").eq("transfer_id", transferId).eq("provider", "payouts").maybeSingle();
+  if (error) throw new Error(`Read supplier payment failed: ${error.message}`);
+  if (!row) return false;
+  if (row.status === "failed" || row.status === "reversed") return true; // nothing can follow these
+  const event = { ...transferEvent(await getTransfer(transferId)), transferId };
+  console.info(`[munshi] supplier payment ${transferId} checked with Cashfree after an unverified webhook: ${event.status} (${event.statusCode ?? "-"})`);
+  if (event.status !== "pending") await record(admin, event, "payouts");
+  return true;
+}
+
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** Why a balance payment wasn't made, in words the owner can act on. */

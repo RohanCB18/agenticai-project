@@ -1,6 +1,6 @@
 import { constants, createHmac, generateKeyPairSync, privateDecrypt } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { bodySignatureValid, createTransfer, parsePayoutEvent, payoutDelivery, payoutSignature, payoutStatus, refusedShape, verifyPayoutWebhook } from "./cashfree-payouts";
+import { createTransfer, parsePayoutEvent, payoutDelivery, payoutSignature, payoutStatus, refusedShape, verifyPayoutWebhook } from "./cashfree-payouts";
 import { payoutNotice } from "./supplier-payouts";
 
 afterEach(() => {
@@ -89,9 +89,9 @@ describe("Cashfree Payouts webhooks", () => {
     const transfer = body("TRANSFER_SUCCESS", "SUCCESS");
     const signature = createHmac("sha256", "payout-secret").update(`1731830400${transfer}`).digest("base64");
     expect(payoutDelivery(transfer, "1731830400", signature)).toMatchObject({ kind: "event", event: { transferId: "munshi_1", status: "success" } });
-    // A transfer update without a valid signature never touches the books.
-    expect(payoutDelivery(transfer, null, null)).toEqual({ kind: "reject" });
-    expect(payoutDelivery(transfer, "1731830400", "forged")).toEqual({ kind: "reject" });
+    // Without a valid signature nothing it says is passed on, only which transfer to ask Cashfree about.
+    expect(payoutDelivery(transfer, null, null)).toEqual({ kind: "unverified", transferId: "munshi_1" });
+    expect(payoutDelivery(transfer, "1731830400", "forged")).toEqual({ kind: "unverified", transferId: "munshi_1" });
   });
 });
 
@@ -113,18 +113,7 @@ describe("what the owner sees", () => {
 });
 
 
-describe("a Payouts webhook signed in the body", () => {
-  it("is accepted with the right secret, and refused when anything changed", () => {
-    const fields = { event: "TRANSFER_SUCCESS", transferId: "munshi_1", utr: "1795750630696151", eventTime: "2026-11-28 12:01:30" };
-    const joined = Object.keys(fields).sort().map((k) => fields[k as keyof typeof fields]).join("");
-    const signature = createHmac("sha256", "payout-secret").update(joined).digest("base64");
-    const raw = JSON.stringify({ ...fields, signature });
-    expect(bodySignatureValid(raw, "payout-secret")).toBe(true);
-    expect(bodySignatureValid(raw.replace("munshi_1", "munshi_2"), "payout-secret")).toBe(false);
-    expect(bodySignatureValid(raw, "another-secret")).toBe(false);
-    expect(bodySignatureValid(JSON.stringify(fields), "payout-secret")).toBe(false);
-  });
-
+describe("a refused Payouts webhook", () => {
   it("is described in the logs by its shape, never its values", () => {
     const headers = new Headers({ "x-webhook-timestamp": "1", "x-webhook-version": "2025-01-01" });
     const shape = refusedShape('{"type":"TRANSFER_SUCCESS","data":{"utr":"1795"},"signature":"secret-ish"}', headers);

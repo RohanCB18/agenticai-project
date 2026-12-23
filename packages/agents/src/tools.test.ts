@@ -22,7 +22,7 @@ beforeEach(async () => {
 describe("khata tools", () => {
   it("records udhaar in paise and reports the new balance", async () => {
     const out = await tools.recordCredit.execute!({ customerName: "ರಮೇಶ್", amount: 450.5 }, ctx);
-    expect(out).toMatchObject({ status: "recorded", customer: "Ramesh", nowOwes: "₹450.5" });
+    expect(out).toMatchObject({ status: "recorded", customer: "Ramesh", nowOwes: "₹450.50" });
     expect(store.entries[0]?.amountPaise).toBe(45050);
   });
 

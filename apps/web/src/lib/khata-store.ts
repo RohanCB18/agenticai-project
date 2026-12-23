@@ -1,5 +1,6 @@
 import "server-only";
 import { type Balance, type Customer, defaultAlertLevel, type KhataStore, type LedgerEntry, type PaymentLink, type Product, type Supplier, type SupplierOrderRecord, type SupplierPayout } from "@munshi/agents";
+import { formatINR } from "@munshi/db";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { cashfreeSendsSms, createPaymentLink as createCashfreeLink, createUpiQr } from "@/lib/cashfree";
 import { cancelOpenRequests, reconcilePayments } from "@/lib/payments";
@@ -220,7 +221,7 @@ export function createSupabaseKhataStore(db: SupabaseClient, merchantId: string,
           .insert({
             merchant_id: merchantId,
             action: "payment_link",
-            summary: `Payment link for ₹${amountPaise / 100} to ${customer.name}`,
+            summary: `Payment link for ${formatINR(amountPaise)} to ${customer.name}`,
             payload: { customerId: customer.id, amountPaise },
             amount_paise: amountPaise,
             requested_by: actor,
@@ -498,7 +499,7 @@ export function createSupabaseKhataStore(db: SupabaseClient, merchantId: string,
           .insert({
             merchant_id: merchantId,
             action: "supplier_payout",
-            summary: `Pay ₹${amountPaise / 100} to ${row.name}`,
+            summary: `Pay ${formatINR(amountPaise)} to ${row.name}`,
             payload: { supplierId: row.id, amountPaise, supplierOrderId: supplierOrderId ?? null },
             amount_paise: amountPaise,
             requested_by: actor,
