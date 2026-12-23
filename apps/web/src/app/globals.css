@@ -59,6 +59,16 @@
   --animate-marquee: marquee 40s linear infinite;
   --animate-float: float 6s ease-in-out infinite;
   --animate-wave: wave 0.9s ease-in-out infinite;
+  --animate-rule: rule 0.45s ease-out both;
+
+  @keyframes rule {
+    from {
+      stroke-dashoffset: 1;
+    }
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
 
   @keyframes grow {
     from {

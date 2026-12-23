@@ -143,11 +143,24 @@ export function Badge({
   );
 }
 
-export function EmptyState({ title, children }: { icon?: ReactNode; title: ReactNode; children?: ReactNode }) {
+/** Nothing here yet: a blank khata page whose lines are ruled once, and what to do to fill it. After "Empty State" on 21st.dev. */
+export function EmptyState({ icon, title, children }: { icon?: ReactNode; title: ReactNode; children?: ReactNode }) {
   return (
-    <div className="max-w-md py-2">
-      <p className="font-medium">{title}</p>
-      {children && <p className="mt-0.5 text-[15px] leading-snug text-muted">{children}</p>}
+    <div className="flex max-w-md items-center gap-4 py-2">
+      <span aria-hidden className="relative h-16 w-13 shrink-0">
+        <svg viewBox="0 0 52 64" fill="none" className="size-full">
+          <rect x="0.75" y="0.75" width="50.5" height="62.5" rx="5" className="fill-raised stroke-line" strokeWidth="1.5" />
+          <path d="M12 1v62" className="stroke-bahi/50" strokeWidth="1.5" />
+          {[14, 24, 34, 44, 54].map((y, i) => (
+            <path key={y} d={`M17 ${y}h29`} pathLength={1} className="animate-rule stroke-accent/25 motion-reduce:animate-none" strokeWidth="1.5" strokeDasharray="1" style={{ animationDelay: `${i * 90}ms` }} />
+          ))}
+        </svg>
+        {icon && <span className="absolute -right-2 -bottom-1.5 grid size-7 place-items-center rounded-lg bg-marigold text-bahi-deep [&_svg]:size-4">{icon}</span>}
+      </span>
+      <div>
+        <p className="font-medium">{title}</p>
+        {children && <p className="mt-0.5 text-[15px] leading-snug text-muted">{children}</p>}
+      </div>
     </div>
   );
 }

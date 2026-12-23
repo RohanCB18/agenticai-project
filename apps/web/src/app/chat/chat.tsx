@@ -14,6 +14,7 @@ import {
   Volume2,
 } from "lucide-react";
 import { Alert } from "@/components/ui/kit";
+import { MessageBubble, MessageRow, TypingIndicator } from "@/components/ui/chat-messages";
 import { Stagger, StaggerItem, Waveform } from "@/components/ui/motion";
 import { ASK_KEY } from "@/components/command-menu";
 import { cn } from "@/lib/utils";
@@ -50,6 +51,8 @@ export function Chat({
     // eslint-disable-next-line react-hooks/set-state-in-effect -- sessionStorage is only there in the browser
     setInput(asked);
   }, []);
+  // Messages that were already there when the page opened don't slide in again.
+  const [saved] = useState(() => new Set(initialMessages.map((m) => m.id)));
   const bottomRef = useRef<HTMLDivElement>(null);
   // Set while the owner is talking rather than typing: replies are spoken back in this language.
   const voiceLanguage = useRef<string | null | undefined>(undefined);
@@ -172,53 +175,22 @@ export function Chat({
         )}
 
         {messages.map((message, index) => (
-          <motion.div
+          <MessageRow
             key={message.id}
-            layout="position"
-            initial={
-              message.role === "user"
-                ? { opacity: 0, x: 24, scale: 0.92 }
-                : { opacity: 0, y: 14 }
-            }
-            animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
-            transition={{ type: "spring", stiffness: 420, damping: 32 }}
-            style={{
-              transformOrigin:
-                message.role === "user" ? "bottom right" : "bottom left",
-            }}
-            className={
-              message.role === "user" ? "flex justify-end" : "flex gap-3"
-            }
+            from={message.role === "user" ? "owner" : "munshi"}
+            arriving={!saved.has(message.id)}
           >
-            {message.role === "assistant" && (
-              <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-marigold text-base font-bold text-bahi-deep">
-                म
-              </span>
-            )}
-            <div
-              className={
-                message.role === "user"
-                  ? "contents"
-                  : "flex min-w-0 flex-1 flex-col gap-2"
-              }
-            >
               {message.parts.map((part, i) => {
                 if (part.type === "text") {
-                  return message.role === "user" ? (
-                    <p
+                  // A step that only called a tool can leave an empty text part.
+                  return part.text.trim() ? (
+                    <MessageBubble
                       key={i}
-                      className="max-w-[85%] rounded-3xl rounded-br-lg bg-accent px-4 py-2.5 text-on-accent shadow-glow"
+                      from={message.role === "user" ? "owner" : "munshi"}
                     >
                       {part.text}
-                    </p>
-                  ) : (
-                    <p
-                      key={i}
-                      className="max-w-[90%] leading-relaxed whitespace-pre-wrap"
-                    >
-                      {part.text}
-                    </p>
-                  );
+                    </MessageBubble>
+                  ) : null;
                 }
                 if (part.type.startsWith("tool-")) {
                   return (
@@ -247,31 +219,12 @@ export function Chat({
                     {DESK_LABELS[message.metadata.desk]}
                   </p>
                 )}
-            </div>
-          </motion.div>
+          </MessageRow>
         ))}
 
         <AnimatePresence>
           {status === "submitted" && (
-            <motion.div
-              key="writing"
-              className="flex items-center gap-3 text-sm text-muted"
-              role="status"
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, transition: { duration: 0.12 } }}
-            >
-              <span className="flex gap-1 rounded-2xl border border-line bg-surface px-3.5 py-3 shadow-card">
-                {[0, 150, 300].map((d) => (
-                  <span
-                    key={d}
-                    className="size-1.5 animate-bounce rounded-full bg-accent"
-                    style={{ animationDelay: `${d}ms` }}
-                  />
-                ))}
-              </span>
-              Munshi is writing…
-            </motion.div>
+            <TypingIndicator key="writing" />
           )}
         </AnimatePresence>
         {voice.state === "speaking" && (
