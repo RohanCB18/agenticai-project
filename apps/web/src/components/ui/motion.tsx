@@ -8,14 +8,15 @@ import { motion, useReducedMotion } from "motion/react";
 import { type ReactNode, useMemo } from "react";
 import { cn } from "@/lib/utils";
 
-const INR = { style: "currency", currency: "INR", minimumFractionDigits: 0, maximumFractionDigits: 2 } as const;
+/** ₹450, but ₹450.50: paise are written in full or not at all. */
+const inr = (paise: number) => ({ style: "currency", currency: "INR", minimumFractionDigits: paise % 100 ? 2 : 0, maximumFractionDigits: 2 }) as const;
 
 /**
  * A figure whose digits roll to the new value when it changes (NumberFlow, MIT). `inr` takes paise
  * and shows rupees. The first paint already shows the right figure.
  */
 export function NumberTicker({ value, kind = "number", className }: { value: number; kind?: "inr" | "number"; className?: string }) {
-  return <NumberFlow value={kind === "inr" ? value / 100 : value} locales="en-IN" format={kind === "inr" ? INR : { maximumFractionDigits: 0 }} className={cn("tabular-nums", className)} />;
+  return <NumberFlow value={kind === "inr" ? value / 100 : value} locales="en-IN" format={kind === "inr" ? inr(value) : { maximumFractionDigits: 0 }} className={cn("tabular-nums", className)} />;
 }
 
 /** A plain block. It once blurred its children in on scroll, which kept people waiting for goods. */

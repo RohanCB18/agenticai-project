@@ -170,6 +170,24 @@ body {
   background-image: linear-gradient(90deg, transparent 0 calc(var(--margin-at, 3.75rem) - 4px), color-mix(in oklab, var(--bahi) 45%, transparent) 0 calc(var(--margin-at, 3.75rem) - 3px), transparent 0 calc(var(--margin-at, 3.75rem) - 1px), color-mix(in oklab, var(--bahi) 45%, transparent) 0 var(--margin-at, 3.75rem), transparent 0);
 }
 
+/* A shop shelf against a painted wall, one plank every 156px: the board things stand on, and its
+   front edge with the tags. */
+@utility shelf-planks {
+  background-color: #d5e8e2;
+  background-image: repeating-linear-gradient(180deg, transparent 0 107px, #b98253 107px 111px, #7d4c2b 111px 153px, #5e371d 153px 156px);
+}
+
+/* A slip of paper torn off a pad: its lower edge is ragged. */
+@utility parchi {
+  --tooth: 9px;
+  -webkit-mask:
+    linear-gradient(#000 0 0) top / 100% calc(100% - var(--tooth)) no-repeat,
+    conic-gradient(from 135deg at top, #000 90deg, transparent 0) bottom / calc(var(--tooth) * 2) var(--tooth) repeat-x;
+  mask:
+    linear-gradient(#000 0 0) top / 100% calc(100% - var(--tooth)) no-repeat,
+    conic-gradient(from 135deg at top, #000 90deg, transparent 0) bottom / calc(var(--tooth) * 2) var(--tooth) repeat-x;
+}
+
 @utility bg-ledger {
   background-color: var(--paper);
 }
