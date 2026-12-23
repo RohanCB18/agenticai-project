@@ -144,6 +144,13 @@ describe("the restock agent", () => {
     expect(advice).toMatchObject({ action: "order", order: [{ product: { name: "Surf Excel" } }] });
   });
 
+  it("doesn't put something down to the minimum when the rest had reached it", async () => {
+    const reason = "12 days of stock are left, and adding to meet the wholesaler minimum with Maggi.";
+    const why = async (packs: number) => (await run(shop("under the minimum: 48"), [look("Maggi"), decide(["Maggi Noodles", packs, "3 days are left."], ["Poha", 10, reason])])).advice?.order[1]?.why;
+    expect(await why(96)).toBe("12 days of stock are left.");
+    expect(await why(22)).toBe(reason);
+  });
+
   it("says when something that could wait was added for the minimum", async () => {
     const { advice } = await run(shop("under the minimum: 48"), [look("Maggi"), decide(["Maggi Noodles", 22, "3 days are left."], ["Sugar", 12, "Next to run low."])]);
     expect(advice!.order.map((o) => o.why)).toEqual(["3 days are left.", "Sells 0.4 kg a day, so about 44 days are left. Added to reach the wholesaler's ₹1,000 minimum."]);

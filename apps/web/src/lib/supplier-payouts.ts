@@ -202,34 +202,59 @@ function refusal(error: unknown): { status: number; code: string | null; message
 
 type TransferInput = Parameters<typeof createTransfer>[0];
 
+/** The waits before a transfer Cashfree had no record of is sent again, and how long that may go on. */
+const SEND_AGAIN_AFTER_MS = [1_000, 3_000];
+const SEND_FOR_MS = 10_000;
+
 /**
  * Pays a supplier from the shop's Cashfree balance and waits a few seconds for Cashfree to say how
  * it went, so the owner usually hears "paid" in the same reply. A transfer Cashfree refused
- * outright (a 4xx) was never made; one whose answer was lost (a timeout, a 5xx) is looked up, and
- * stays pending if that fails too, never "failed": it may have been made, so paying again another
- * way could pay twice.
+ * outright (a 4xx) was never made. One whose answer was lost (a timeout, a 5xx) is looked up, and
+ * sent again only if Cashfree says it has no such transfer: live, on 23 Dec 2026, one lost call in 0.1 s turned an
+ * approved payment into a page the owner had to pay. It is sent with the same id every time, which
+ * Cashfree makes at most once (DUPLICATE_TRANSFER). When nothing can say whether it was made it
+ * stays pending, never "failed": paying again another way could pay twice.
  */
 export async function sendFromBalance(
   input: TransferInput,
   { create = createTransfer, get = getTransfer, sleep = pause, waitMs = 8_000, everyMs = 2_000 }: { create?: typeof createTransfer; get?: typeof getTransfer; sleep?: (ms: number) => Promise<void>; waitMs?: number; everyMs?: number } = {},
 ): Promise<PayoutEvent> {
   const id = input.transferId;
-  const asked = async () => ({ ...transferEvent(await get(id)), transferId: id });
   const failed = (statusCode: string | null, description: string): PayoutEvent => ({ transferId: id, cfTransferId: null, status: "failed", statusCode, description, utr: null });
   const pending: PayoutEvent = { transferId: id, cfTransferId: null, status: "pending", statusCode: null, description: null, utr: null };
+  const isRepeat = (event: PayoutEvent) => event.statusCode === "DUPLICATE_TRANSFER";
+  // "Duplicate" is about the second try, and says nothing of how the first one went.
+  const asked = async () => {
+    const found = { ...transferEvent(await get(id)), transferId: id };
+    return isRepeat(found) ? pending : found;
+  };
 
-  let event: PayoutEvent;
-  try {
-    event = { ...transferEvent(await create(input)), transferId: id };
-  } catch (error) {
-    const refused = refusal(error);
-    if (refused && refused.status >= 400 && refused.status < 500 && refused.status !== 409) return failed(refused.code, refused.message);
+  const started = Date.now();
+  let event: PayoutEvent | null = null;
+  for (let tries = 1; !event; tries++) {
+    // Cashfree has seen this id before: an earlier try got through, though its answer was lost.
+    let repeat = false;
+    try {
+      const sent = { ...transferEvent(await create(input)), transferId: id };
+      repeat = isRepeat(sent);
+      if (!repeat) event = sent;
+    } catch (error) {
+      const refused = refusal(error);
+      if (refused && refused.status >= 400 && refused.status < 500 && refused.status !== 409 && refused.status !== 429) return failed(refused.code, refused.message);
+      repeat = refused?.status === 409;
+      console.warn(`[munshi] supplier payment ${id}: try ${tries} wasn't answered:`, error instanceof Error ? [error.message, (error.cause as Error | undefined)?.message].filter(Boolean).join(": ") : error);
+    }
+    if (event) break;
+
     try {
       event = await asked();
+      break;
     } catch (lookup) {
-      // Cashfree has no transfer with this id: it never took it.
-      return refusal(lookup)?.status === 404 ? failed(null, "Cashfree didn't take the transfer") : pending;
+      if (repeat || refusal(lookup)?.status !== 404) return pending;
     }
+    const wait = SEND_AGAIN_AFTER_MS[tries - 1];
+    if (wait === undefined || Date.now() - started > SEND_FOR_MS) return failed(null, `Cashfree's payout service had a problem, ${tries} tries`);
+    await sleep(wait);
   }
   for (let waited = 0; event.status === "pending" && waited < waitMs; waited += everyMs) {
     await sleep(everyMs);

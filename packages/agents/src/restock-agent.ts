@@ -455,7 +455,10 @@ export async function runRestockAgent(options: RestockAgentOptions): Promise<Res
           // Why it waits is said by the records unless the owner decided it: "only 9 kg is left, so it
           // ran low" was once its reason not to order.
           if (!ordered && !notWanted.has(p.id)) return fromRecords(facts, p);
-          const own = trimmed(why.get(p.id) ?? "", (reason) => isTrue(facts, p, reason, [...general, ...(quoted.get(p.id) ?? [])]));
+          // Live, eggs were "to meet the wholesaler's minimum" in an order the rava alone had brought over it.
+          const line = quote ? lineFor(quote, p) : undefined;
+          const forMinimum = quote && line ? quote.totalPaise - lineAmount(line) < (paiseOf(quote.minimumOrder) ?? 0) : false;
+          const own = trimmed(why.get(p.id) ?? "", (reason) => (forMinimum || !/\bminimum\b/i.test(reason)) && isTrue(facts, p, reason, [...general, ...(quoted.get(p.id) ?? [])]));
           return own && (!covered(facts, p) || saysComing(own)) ? own : fromRecords(facts, p);
         };
 

@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getLink, paidOnLinkOrders } from "./cashfree";
-import { getTransfer, type Transfer } from "./cashfree-payouts";
+import { type createTransfer, getTransfer, type Transfer } from "./cashfree-payouts";
 import { notifyOwner } from "./payments";
 import { checkTransfer, linkOutcome, maskedAccount, payoutNotice, reconcilePayouts, sendFromBalance, settleSupplierLink, watchPayouts, whyNotPaid } from "./supplier-payouts";
 
@@ -180,12 +180,44 @@ describe("paying from the balance", () => {
     const down = vi.fn(async () => {
       throw new Error("Cashfree Payouts transfer status failed (503): unavailable");
     });
+    lost.mockClear();
     expect(await sendFromBalance(input, { create: lost, get: down, sleep })).toMatchObject({ status: "pending" });
-    // Cashfree has no such transfer: it never took it.
-    const unknown = vi.fn(async () => {
+    expect(lost).toHaveBeenCalledTimes(1);
+  });
+
+  describe("when Cashfree never got the transfer", () => {
+    const unknown = async () => {
       throw new Error("Cashfree Payouts transfer status failed (404): transfer not found");
+    };
+    const down = (status = 500) => new Error(`Cashfree Payouts transfer failed (${status}): {"code":"internal_server_error","message":"Error at cashfree's server"}`);
+
+    it("sends it again, with the same id, so the owner still has nothing to do", async () => {
+      const create = vi.fn<(sent: Parameters<typeof createTransfer>[0]) => Promise<Transfer>>().mockRejectedValueOnce(down()).mockRejectedValueOnce(down(429)).mockResolvedValueOnce(transfer("SUCCESS"));
+      const waits: number[] = [];
+      expect(await sendFromBalance(input, { create, get: unknown, sleep: async (ms) => void waits.push(ms) })).toMatchObject({ status: "success" });
+      expect(create.mock.calls.map(([sent]) => sent.transferId)).toEqual(["munshi_xfer", "munshi_xfer", "munshi_xfer"]);
+      expect(waits).toEqual([1_000, 3_000]);
     });
-    expect(await sendFromBalance(input, { create: lost, get: unknown, sleep })).toMatchObject({ status: "failed" });
+
+    it("gives up after three tries, and says so", async () => {
+      const create = vi.fn(async () => Promise.reject(down()));
+      const event = await sendFromBalance(input, { create, get: unknown, sleep });
+      expect(event).toMatchObject({ status: "failed", description: "Cashfree's payout service had a problem, 3 tries" });
+      expect(create).toHaveBeenCalledTimes(3);
+    });
+
+    it("goes by the first try when that had got through after all", async () => {
+      const repeated = transfer("REJECTED", { status_code: "DUPLICATE_TRANSFER" });
+      const create = vi.fn().mockRejectedValueOnce(down()).mockResolvedValue(repeated);
+      const late = vi.fn().mockImplementationOnce(unknown).mockResolvedValue(transfer("SUCCESS"));
+      expect(await sendFromBalance(input, { create, get: late, sleep })).toMatchObject({ status: "success" });
+      // Nothing says how the first one went: it may have paid, so it isn't called failed.
+      for (const get of [unknown, async () => repeated]) {
+        const again = vi.fn().mockRejectedValueOnce(down()).mockResolvedValue(repeated);
+        const first = vi.fn().mockImplementationOnce(unknown).mockImplementation(get);
+        expect(await sendFromBalance(input, { create: again, get: first, sleep })).toMatchObject({ status: "pending" });
+      }
+    });
   });
 
   it("stops waiting after a few seconds and leaves it pending", async () => {
