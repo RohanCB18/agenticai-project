@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { replyFooter } from "./receipts";
-import { quantitiesInWords } from "./shortage";
+import { quantitiesInWords, unitSaid } from "./shortage";
 import type { Product } from "./store";
 import { latestQuoteId, type QuoteRequestItem, type SupplierAgent } from "./supplier";
 import { MemoryStore } from "./testing/memory-store";
@@ -126,6 +126,18 @@ describe("selling more than the shop has", () => {
     const turnOf = { ownerText: SALE, reply: "Sirf 73 kg chawal hai, sale record nahi hua.", actions: [], awaitingApproval: false, repeatAsked: true };
     expect(replyFooter(turnOf)).toEqual({ receipts: [], notice: null });
   });
+});
+
+describe("unitSaid", () => {
+  it.each([
+    ["Urad dal 10 kg mangwao", 10, "kg"],
+    ["Basmati rice 30kg mangwao", 30, "kg"],
+    ["20 packet biscuit aur 5 litre tel", 5, "litre"],
+    ["Colgate 20 piece mangwao", 20, "piece"],
+    ["ಉದ್ದಿನ ಬೇಳೆ 10 ಕೆಜಿ ಬೇಕು", 10, "kg"],
+    ["10 kg urad aur 10 packet noodles", 10, null],
+    ["haan", 10, null],
+  ])("%s, %d: %s", (text, quantity, unit) => expect(unitSaid(text, quantity)).toBe(unit));
 });
 
 describe("quantitiesInWords", () => {

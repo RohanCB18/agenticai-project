@@ -4,11 +4,12 @@ import { isStepCount, type ModelMessage, ToolLoopAgent, type InferAgentUIMessage
 import { type Channel, type Desk, deskInstructions, deskTools, handedOffTo, handOffTool, justHandedOff, type Route, routeMessage } from "./desks";
 import type { ChartRunner } from "./charts";
 import type { KnowledgeBase } from "./knowledge";
-import { chosenLanguageRule, standingLanguage } from "./language-choice";
+import { chosenLanguageRule, plainlyHindi, standingLanguage, withoutOldLanguageWishes } from "./language-choice";
 import type { KhataStore } from "./store";
 import type { SupplierAgent } from "./supplier";
 import { findMentions, type Mention, mentionsHint, mentionsNote } from "./mentions";
 import { completedActions, heldBack, reportsEntry } from "./receipts";
+import { passToRightDesk } from "./redirect";
 import { forgetOldToolResults } from "./threads";
 import { createKhataTools, paymentLinkApproval } from "./tools";
 import type { DetectedLanguage } from "./voice";
@@ -47,9 +48,11 @@ export function replyLanguageRule(detected: DetectedLanguage): string | null {
   // the examples in the instructions are romanised, and the tools answer in English. So the script
   // is named, with a word of it.
   const script = SCRIPTS[detected.languageCode] ?? "its own script";
+  // The instructions' example questions are in Hindi: live, a Kannada reply ended "Order karun?".
+  const question = name === "Hindi" ? "" : ` Ask any question in ${name} too, never in Hindi ("karun?").`;
   return latin
-    ? `The owner's latest message is ${name} written in English letters. Reply in ${name}, written in English letters.`
-    : `The owner's latest message is in ${name}, in ${script}. Reply only in ${name} written in ${script}, names included, never in English letters, even though the tools answer in English.`;
+    ? `The owner's latest message is ${name} written in English letters. Reply in ${name}, written in English letters.${question}`
+    : `The owner's latest message is in ${name}, in ${script}. Reply only in ${name} written in ${script}, names included, never in English letters, even though the tools answer in English.${question}`;
 }
 
 /**
@@ -161,17 +164,20 @@ async function shopFactsNote(store: KhataStore) {
   return facts.length ? `What the owner asked you to remember about the shop:\n${facts.map((m) => `- ${m.fact}`).join("\n")}` : null;
 }
 
-export function createKhataAgent({ model, store, shopName, language, approvalSecret, channel, detectLanguage, extraNote, specialists = true, onRoute, supplier, knowledge, charts, portal, recall }: KhataAgentOptions) {
+export function createKhataAgent({ model: baseModel, store, shopName, language, approvalSecret, channel, detectLanguage, extraNote, specialists = true, onRoute, supplier, knowledge, charts, portal, recall }: KhataAgentOptions) {
+  const model = passToRightDesk(baseModel);
   // One lookup per turn for each note; every step of the loop reuses it. Failures aren't fatal.
   let shopFacts: Promise<string | null> | undefined;
   let languageRule: Promise<string | null> | undefined;
+  let languageChosen = false;
   const replyRule = (messages: ModelMessage[]) => {
     languageRule ??= (async () => {
       const text = latestOwnerText(messages);
-      const detected = text && detectLanguage ? await detectLanguage(text).catch(() => null) : null;
+      const detected = !text || !detectLanguage ? null : plainlyHindi(text) ? { languageCode: "hi-IN", scriptCode: "Latn" } : await detectLanguage(text).catch(() => null);
       const rule = detected ? replyLanguageRule(detected) : null;
       const aboutCustomer = (await mentionsFor(messages).catch(() => [])).some((m) => m.customers.length > 0);
       const choice = await standingLanguage(store, text, aboutCustomer).catch(() => null);
+      languageChosen = choice !== null;
       if (choice) return chosenLanguageRule(choice, rule);
       return rule ? `${rule} ${STANDING_LANGUAGE_RULE}` : STANDING_LANGUAGE_RULE;
     })();
@@ -223,7 +229,7 @@ export function createKhataAgent({ model, store, shopName, language, approvalSec
       const [rule, facts, routed, found] = await Promise.all([replyRule(messages), shopFacts, routeFor(messages), mentionsFor(messages)]);
       const fresh = hasResultThisTurn(messages) ? null : FRESH_FIGURES_RULE;
       const recordIt = reportsEntry(latestOwnerText(messages)) && !entrySettledThisTurn(messages);
-      const note = [facts, mentionsNote(found), recordIt ? RECORD_IT_NOTE : null, fresh, rule, extraNote].filter(Boolean).join("\n");
+      const note = [facts && languageChosen ? withoutOldLanguageWishes(facts) : facts, mentionsNote(found), recordIt ? RECORD_IT_NOTE : null, fresh, rule, extraNote].filter(Boolean).join("\n");
 
       // A desk that got the wrong message passes it on once; the turn then stays at that desk.
       const handedOff = handedOffTo(messages);

@@ -73,6 +73,20 @@ describe("routeMessage", () => {
     expect(prompts).toHaveLength(1);
   });
 
+  it("keeps a restock, its order and its payment at the stock desk", async () => {
+    // Live, 23 Dec: after an order was placed, "₹17,472 pay karein?" "haan" went to the khata desk.
+    const { model, prompts } = router("khata");
+    const step = (toolName: string, value: object): ModelMessage[] => [
+      { role: "assistant", content: [{ type: "tool-call", toolCallId: "c1", toolName, input: {} }] },
+      { role: "tool", content: [{ type: "tool-result", toolCallId: "c1", toolName, output: { type: "json", value: value as never } }] },
+    ];
+    const placed: ModelMessage[] = [{ role: "user", content: "haan" }, ...step("placeSupplierOrder", { status: "ordered" }), { role: "assistant", content: "Order ho gaya. Ab Sharma Traders ko ₹17,472 pay karein?" }];
+    expect(await routeMessage(model, [...placed, { role: "user", content: "haan" }], false)).toMatchObject({ desk: "stock", by: "answer" });
+    const refused: ModelMessage[] = [{ role: "user", content: "500 kg chawal 30000 mein becha" }, ...step("updateStock", { status: "not_enough_stock" }), { role: "assistant", content: "Utna nahi hai. Order karun?" }];
+    expect(await routeMessage(model, [...refused, { role: "user", content: "haan" }], false)).toMatchObject({ desk: "stock", by: "answer" });
+    expect(prompts).toHaveLength(0);
+  });
+
   it("ignores Munshi's last words when it didn't ask anything", async () => {
     // Live: after this balance reply, "Akki eshtu ide" went to the khata desk.
     const { model, prompts } = router("stock");

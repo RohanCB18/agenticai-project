@@ -96,6 +96,13 @@ describe("askSupplierQuote", () => {
     expect(supplier.asked[0]).toEqual([{ name: "urad dal", quantity: 10, unit: "kg" }]);
   });
 
+  it("takes the unit from the owner's words when the model leaves it out", async () => {
+    // Live, 23 Dec: "Urad dal 10 kg mangwao" was quoted as 10 pieces.
+    const said = { ...(ctx() as object), messages: [{ role: "user", content: "Urad dal 10 kg mangwao" }] } as never;
+    await tools.askSupplierQuote.execute!({ items: [{ productName: "Urad dal", quantity: 10 }] }, said);
+    expect(supplier.asked[0]).toEqual([{ name: "Urad dal", quantity: 10, unit: "kg" }]);
+  });
+
   it("says so when nothing is low, no wholesaler is connected, or the wholesaler is down", async () => {
     store.products = store.products.filter((p) => p.name !== "Sugar");
     expect(await tools.askSupplierQuote.execute!({}, ctx())).toMatchObject({ status: "nothing_low" });

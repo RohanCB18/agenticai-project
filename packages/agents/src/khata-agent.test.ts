@@ -145,6 +145,26 @@ describe("reply language", () => {
     expect(note).not.toContain("reply only in Kannada");
   });
 
+  it("answers a short Hindi order in Hindi, without old one-language wishes in view", async () => {
+    // Live, 23 Dec: "Colgate 20 piece mangwao" got Kannada ending in "Order karun?".
+    const store = await seededStore();
+    await store.remember({ fact: "From now on, talk in Kannada only." });
+    await store.remember({ fact: "Reply language: any, the same as each message." });
+    let note = "";
+    const model = new MockLanguageModelV4({
+      doGenerate: async (options) => {
+        const last = options.prompt.at(-1);
+        note = last?.role === "system" ? last.content : "";
+        return text("Theek hai");
+      },
+    });
+    await createKhataAgent({ model, store, shopName: "Test", language: "kn", specialists: false, detectLanguage: async () => ({ languageCode: "kn-IN", scriptCode: "Latn" }) }).generate({
+      messages: [{ role: "user", content: "Colgate 20 piece mangwao" }],
+    });
+    expect(note).toContain("Reply in Hindi, written in English letters");
+    expect(note).not.toContain("Kannada");
+  });
+
   it("carries on without a rule if detection fails", async () => {
     const store = await seededStore();
     const agent = createKhataAgent({
@@ -412,6 +432,18 @@ describe("specialist desks", () => {
     expect(seen[2]?.toolChoice).not.toEqual({ type: "required" });
     expect(seen[1]?.instructions).toContain("khata desk");
     expect(store.entries.at(-1)).toMatchObject({ kind: "credit_given", amountPaise: 45000 });
+  });
+
+  it("passes the message on when the model reaches for another desk's tool", async () => {
+    // Live, 23 Dec: supplierDues at the khata desk showed the owner "Something went wrong".
+    const store = await seededStore();
+    const { model, seen } = deskModel("stock", [toolCall("recordCredit", { customerName: "Ramesh", amount: 450 }), toolCall("recordCredit", { customerName: "Ramesh", amount: 450 }), text("Likh diya")]);
+    const agent = createKhataAgent({ model, store, shopName: "Test", language: "hi" });
+    const result = await agent.generate({ messages: [{ role: "user", content: "Ramesh ne 450 ka saaman liya" }] });
+
+    expect(result.steps[0]?.toolCalls).toMatchObject([{ toolName: "handOff", input: { desk: "khata" } }]);
+    expect(seen[1]?.tools).toContain("recordCredit");
+    expect(store.entries.filter((e) => e.kind === "credit_given")).toHaveLength(1);
   });
 
   it("falls back to the general desk, with every tool, when the router's answer is unusable", async () => {

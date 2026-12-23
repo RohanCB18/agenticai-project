@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chosenLanguageRule, languageChoice, standingLanguage } from "./language-choice";
+import { chosenLanguageRule, languageChoice, plainlyHindi, standingLanguage, withoutOldLanguageWishes } from "./language-choice";
 import { MemoryStore } from "./testing/memory-store";
 
 describe("languageChoice", () => {
@@ -20,6 +20,27 @@ describe("languageChoice", () => {
     "Fatima ko hamesha Hindi mein message karna", // how to write to a customer
     "Hindi mein nahi, hamesha Kannada mein baat karo", // two languages: left to the model
   ])("no lasting choice in: %s", (text) => expect(languageChoice(text)).toBeNull());
+});
+
+describe("plainlyHindi", () => {
+  it.each(["Colgate 20 piece mangwao", "Urad dal 10 kg mangwao", "Ramesh ka kitna baaki hai?", "500 kg chawal 30000 mein becha"])("Hindi: %s", (text) => expect(plainlyHindi(text)).toBe(true));
+  it.each(["Ramesh eshtu baaki ide?", "yavag barutte?", "Diya ge 200 kottru", "Colgate 20 piece beku", "Ramesh evvalavu baaki irukku?", "Send Ramesh a link", "ರಮೇಶ್ ಎಷ್ಟು ಬಾಕಿ?"])(
+    "left to detection: %s",
+    (text) => expect(plainlyHindi(text)).toBe(false),
+  );
+});
+
+it("drops older wishes about Munshi's language from the remembered facts, and nothing else", () => {
+  // The shop's own facts, live on 23 Dec.
+  const note = [
+    "What you remember:",
+    "- Reply language: any, the same as each message.",
+    "- The shop owner wants the assistant to talk in Kannada only.",
+    "- From now on, talk in Kannada only.",
+    "- Call me Akka",
+    "- (Suresh) Always talk to Suresh in Kannada only.",
+  ];
+  expect(withoutOldLanguageWishes(note.join("\n"))).toBe([note[0], note[1], note[4], note[5]].join("\n"));
 });
 
 describe("standingLanguage", () => {

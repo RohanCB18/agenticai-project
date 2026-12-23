@@ -14,7 +14,7 @@ import {
   nothingToChart,
   salesChartSkipsUdhaar,
 } from "./charts";
-import { amountInWords, lastOwnerText } from "./amounts";
+import { agreedAmount, amountInWords, lastOwnerText } from "./amounts";
 import { paymentHabits } from "./habits";
 import { restockItems } from "./restock";
 import { coversHsn, type GstPassage, gstCitation, type KnowledgeBase, officialHsn, officialRates, sameGoods } from "./knowledge";
@@ -24,7 +24,7 @@ import { rankProducts, tooClose } from "./staples";
 import type { Customer, KhataStore, Product, Supplier } from "./store";
 import { askFor, latestQuoteId, type QuoteRequestItem, readQuote, SupplierError, type SupplierAgent } from "./supplier";
 import { planItems, planStock } from "./planning";
-import { quantitiesInWords, quoteForShortage } from "./shortage";
+import { quantitiesInWords, quoteForShortage, unitSaid } from "./shortage";
 
 const Rupees = z
   .number()
@@ -966,12 +966,13 @@ export function createKhataTools(store: KhataStore, shopName = "your shop", opti
           .optional()
           .describe("What the owner wants to order. Omit to restock everything that is running low."),
       }),
-      execute: async ({ items }) => {
+      execute: async ({ items }, { messages }) => {
         if (!supplier) return NO_SUPPLIER;
         const products = await store.listProducts();
         let wanted: QuoteRequestItem[];
         if (items?.length) {
-          wanted = items.map(({ productName, quantity, unit }) => {
+          wanted = items.map(({ productName, quantity, unit: modelUnit }) => {
+            const unit = unitSaid(lastOwnerText(messages), quantity) ?? modelUnit;
             // Closer than usual: at 0.6, "urad dal" is the shop's Toor dal, and that is what would come.
             const [match] = rankProducts(productName, products, 0.75);
             return match ? askFor(match.item, quantity) : { name: productName, quantity, ...(unit ? { unit } : {}) };
@@ -1217,6 +1218,22 @@ export function createKhataTools(store: KhataStore, shopName = "your shop", opti
         const history = paid.length ? { recentPayments: paid, paymentsNote: PAST_PAYMENTS_NOTE } : {};
         if (!r.supplier.account || !r.supplier.verified) {
           return { status: "no_payout_account", supplier: name, unpaidOrders: unpaid, totalDue: formatINR(due), ...history, hint: ADD_ACCOUNT_HINT };
+        }
+        // Asked and answered already ("₹17,472 pay karein?" "haan"): only for an amount that is really owed.
+        const agreed = amount ? null : agreedAmount(messages);
+        const agreedPaise = agreed ? rupeesToPaise(agreed) : null;
+        const owed = agreedPaise !== null && (agreedPaise === due || orders.some((o) => o.totalPaise === agreedPaise));
+        if (owed) {
+          return {
+            status: "dues",
+            supplier: name,
+            payTo: r.supplier.account,
+            unpaidOrders: unpaid,
+            totalDue: formatINR(due),
+            ownerAgreed: formatINR(agreedPaise),
+            ...history,
+            hint: `The owner has just said yes to paying ${formatINR(agreedPaise)}. Call paySupplier now with ${agreed}; the app shows them a button. Don't ask again, and never change the amount to the whole due.`,
+          };
         }
         const askedPaise = amount ? rupeesToPaise(amount) : null;
         return {

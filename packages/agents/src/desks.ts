@@ -233,7 +233,7 @@ export type Route = { desk: Desk; by: "model" | "qr" | "approval" | "answer" | "
  * after supplierDues) was answered "haan" four times, and the router sent each one to the
  * collections desk, which can't pay a supplier: four empty replies.
  */
-export function deskThatAsked(messages: ModelMessage[]): Desk | null {
+export function deskThatAsked(messages: ModelMessage[]): Exclude<Desk, "general"> | null {
   const before = messages.slice(0, -1);
   let lastOwner = -1;
   before.forEach((message, i) => {
@@ -243,7 +243,22 @@ export function deskThatAsked(messages: ModelMessage[]): Desk | null {
   const tools = turn.flatMap((m) => (m.role === "assistant" && Array.isArray(m.content) ? m.content.flatMap((p) => (p.type === "tool-call" ? [p.toolName] : [])) : []));
   const tool = tools.filter((name) => name !== "handOff").at(-1);
   if (!tool) return null;
-  return (Object.keys(SPECIALISTS) as Exclude<Desk, "general">[]).find((desk) => (SPECIALISTS[desk].tools as string[]).includes(tool)) ?? null;
+  // A sale refused for want of stock ends by offering to order more, which is the stock desk's job.
+  if ((tool === "updateStock" || tool === "recordSale") && turn.some((m) => m.role === "tool" && m.content.some(offersRestock))) return "stock";
+  return deskForTool(tool);
+}
+
+const offersRestock = (part: { type: string; output?: unknown }) =>
+  part.type === "tool-result" && ((part.output as { value?: { status?: unknown } | null }).value?.status === "not_enough_stock");
+
+/**
+ * The desk a tool belongs to. Orders can be placed from the khata desk too, but what follows one
+ * (paying for it, when it comes) is the stock desk's: live, "₹17,472 pay karein?" "haan" went to
+ * the khata desk, which can't pay a supplier, and the owner got an error.
+ */
+export function deskForTool(name: string): Exclude<Desk, "general"> | null {
+  if (name === "placeSupplierOrder") return "stock";
+  return (Object.keys(SPECIALISTS) as Exclude<Desk, "general">[]).find((desk) => (SPECIALISTS[desk].tools as string[]).includes(name)) ?? null;
 }
 
 const ROUTER_PROMPT = `You route a shop owner's message to one desk of their bookkeeping assistant. The message may be in any Indian language, in its own script or in English letters. Reply with one word only: khata, collections, stock or general.

@@ -7,6 +7,7 @@ import { Stagger, StaggerItem } from "@/components/ui/motion";
 import { getCurrentMerchant } from "@/lib/auth";
 import { payoutsConfigured } from "@/lib/cashfree-payouts";
 import { createSupabaseKhataStore } from "@/lib/khata-store";
+import { orderedGoods } from "@/lib/ordered-goods";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { maskedAccount, reconcilePayouts } from "@/lib/supplier-payouts";
@@ -47,7 +48,7 @@ async function Suppliers() {
       .order("name"),
     supabase
       .from("supplier_payouts")
-      .select("id, amount_paise, status, status_description, utr, payment_url, provider, created_at, suppliers(name)")
+      .select("id, amount_paise, status, status_description, utr, payment_url, provider, created_at, suppliers(name), supplier_orders(lines)")
       .order("created_at", { ascending: false })
       .limit(10),
   ]);
@@ -57,6 +58,11 @@ async function Suppliers() {
   const unpaid = (await Promise.all((suppliers ?? []).map(async (s) => (await store.unpaidSupplierOrders(s.name)).map((o) => ({ ...o, supplier: s.name })))))
     .flat()
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  // What was in each order, so a row says what the money is for.
+  const { data: orders } = unpaid.length
+    ? await supabase.from("supplier_orders").select("id, lines, status").in("id", unpaid.map((o) => o.id))
+    : { data: [] };
+  const orderOf = new Map((orders ?? []).map((o) => [o.id as string, { goods: orderedGoods(o.lines), delivered: o.status === "delivered" }]));
   const unpaidTotal = unpaid.reduce((sum, o) => sum + o.totalPaise, 0);
 
   return (
@@ -70,14 +76,16 @@ async function Suppliers() {
           <CardHeader icon={<Clock />} title={`${formatINR(unpaidTotal)} to pay`} description={`${unpaid.length} order${unpaid.length === 1 ? "" : "s"} not paid yet`} />
           <ul className="divide-y divide-line border-t border-line">
             {unpaid.slice(0, 10).map((o) => (
-              <li key={o.id} className="flex flex-wrap items-center justify-between gap-4 px-5 py-3">
-                <div>
+              <li key={o.id} className="flex items-center justify-between gap-4 px-5 py-3">
+                <div className="min-w-0">
                   <p className="font-medium">{o.supplier}</p>
+                  {orderOf.get(o.id)?.goods && <p className="text-pretty">{orderOf.get(o.id)?.goods}</p>}
                   <p className="text-sm text-muted">
+                    {orderOf.get(o.id)?.delivered ? "Delivered, ordered " : "Ordered "}
                     {new Date(o.createdAt).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" })}, order {o.orderRef}
                   </p>
                 </div>
-                <div className="flex items-center gap-4">
+                <div className="flex shrink-0 items-center gap-4">
                   <span className="text-lg font-semibold tabular-nums">{formatINR(o.totalPaise)}</span>
                   <AskButton ask={`${o.supplier} ko ${o.totalPaise / 100} rupaye payment kar do`} className={button({ size: "sm" })}>
                     Pay
@@ -95,10 +103,12 @@ async function Suppliers() {
           <Stagger as="ul" className="divide-y divide-line border-t border-line">
             {payouts.map((p) => {
               const supplier = (p.suppliers as unknown as { name: string } | null)?.name ?? "Supplier";
+              const goods = orderedGoods((p.supplier_orders as unknown as { lines: unknown } | null)?.lines);
               return (
                 <StaggerItem as="li" key={p.id} className="flex flex-wrap items-center justify-between gap-4 px-5 py-3.5 transition-colors hover:bg-accent-soft/30">
                   <div>
                     <p className="font-medium">{supplier}</p>
+                    {goods && <p className="text-pretty">{goods}</p>}
                     <p className="text-sm text-muted">
                       {new Date(p.created_at).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" })}
                       {p.utr ? ` · UTR ${p.utr}` : ""}

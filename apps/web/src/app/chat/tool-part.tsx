@@ -66,7 +66,7 @@ export function ToolPart({ part, onDecision }: { part: Part; onDecision: Decide 
     return (
       <div className="relative flex max-w-sm animate-rise flex-col gap-3 overflow-hidden rounded-2xl border border-accent/40 bg-surface p-4 shadow-lift ring-4 ring-accent/10">
         <p className="flex items-center gap-2 text-sm font-semibold text-accent"><span className="size-2 animate-pulse rounded-full bg-accent" />Needs your OK</p>
-        <p>Order the quote above from the wholesaler? You pay on delivery.</p>
+        <p>Order the quote above from the wholesaler? Paying for it is a separate step.</p>
         <div className="flex gap-2">
           <button onClick={() => onDecision({ id: part.approval.id, approved: true })} className={button({ className: "flex-1" })}>
             Haan, order karo
@@ -88,8 +88,8 @@ export function ToolPart({ part, onDecision }: { part: Part; onDecision: Decide 
       <div className="relative flex max-w-sm animate-rise flex-col gap-3 overflow-hidden rounded-2xl border border-accent/40 bg-surface p-4 shadow-lift ring-4 ring-accent/10">
         <p className="flex items-center gap-2 text-sm font-semibold text-accent"><span className="size-2 animate-pulse rounded-full bg-accent" />Needs your OK</p>
         <p>
-          Pay <strong>{input.supplierName}</strong> <strong>₹{input.amount?.toLocaleString("en-IN")}</strong>? Munshi makes a Cashfree payment page for you to pay,
-          and Cashfree sends the money on.
+          Pay <strong>{input.supplierName}</strong> <strong>₹{input.amount?.toLocaleString("en-IN")}</strong> from your Cashfree balance? If the balance can&apos;t pay, you get a
+          Cashfree payment page instead.
         </p>
         <div className="flex gap-2">
           <button onClick={() => onDecision({ id: part.approval.id, approved: true })} className={button({ className: "flex-1" })}>

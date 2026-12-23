@@ -595,6 +595,20 @@ describe("paying suppliers", () => {
     expect(await tools.supplierDues.execute!({ supplierName: "Sharma Traders" }, ctx)).not.toHaveProperty("recentPayments");
   });
 
+  it("goes on to pay the amount the owner just said yes to, not the whole due", async () => {
+    const said = (question: string, answer: string) =>
+      ({ toolCallId: "t4", messages: [{ role: "user", content: "haan" }, { role: "assistant", content: question }, { role: "user", content: answer }], context: {} }) as never;
+    const placed = "Sharma Traders ko 350 kg Rice ka order place ho gaya hai. Aaj delivery hogi. Ab Sharma Traders ko ₹4,200 pay karein?";
+    for (const yes of ["haan", "Haan, pay karo.", "ಹೌದು", "हाँ"]) {
+      const out = await tools.supplierDues.execute!({ supplierName: "Sharma Traders" }, said(placed, yes));
+      expect(out).toMatchObject({ ownerAgreed: "₹4,200", totalDue: "₹5,700", hint: expect.stringContaining("Call paySupplier now with 4200") });
+    }
+    // A no, or an amount that isn't owed, still gets the question.
+    for (const context of [said(placed, "nahi"), said(placed, "haan nahi"), said("Ramesh ko ₹777 ka link bhejun?", "haan")]) {
+      expect(await tools.supplierDues.execute!({ supplierName: "Sharma Traders" }, context)).not.toHaveProperty("ownerAgreed");
+    }
+  });
+
   it("reads the owner's amount from their message when the model leaves it out", async () => {
     // Live again on 26 Nov: the model called supplierDues without the ₹100, and asked about ₹3,900.
     const said = { toolCallId: "t2", messages: [{ role: "user", content: "Sharma Traders ko 100 rupaye payment kar do" }], context: {} } as never;

@@ -65,6 +65,26 @@ export async function standingLanguage(store: KhataStore, ownerText: string | nu
   return made;
 }
 
+/**
+ * The remembered facts without older wishes about Munshi's own language, once a choice is on record.
+ * Live, 23 Dec 2026: with "any" chosen, two old "Kannada only" facts were still shown to the model,
+ * and "Colgate 20 piece mangwao" got a Kannada reply that ended "Order karun?". A line about a
+ * customer, "- (Suresh) ...", stays.
+ */
+export function withoutOldLanguageWishes(note: string): string {
+  return note
+    .split("\n")
+    .filter((line) => !line.startsWith("- ") || line.startsWith("- (") || isLanguageChoiceFact(line.slice(2)) || languageChoice(line.slice(2)) === null)
+    .join("\n");
+}
+
+// Everyday Hindi words in English letters that no South Indian language or English uses. No words
+// that are also names ("Diya") or common in Kannada or Tamil.
+const HINDI_WORDS = /\b(mangwa(?:o|na|do|lo)|manga(?:o|do)|karo|kardo|kariye|kijiye|hain?|kitn[aei]|bacha|bech[aei]|chahiye|batao|dikhao|hatao|lagao|bhejo|nahi|nahin|mein|wal[aei]|aay[ae]|gay[aei]|udhaar diya)\b/i;
+
+/** True for a message in English letters with a word only Hindi has: too short for language detection to be sure of. */
+export const plainlyHindi = (text: string) => /^[\p{ASCII}\p{P}\p{S}\s]*$/u.test(text) && HINDI_WORDS.test(text);
+
 /** What the model reads last about the language of its reply, given the owner's choice. */
 export function chosenLanguageRule(choice: LanguageChoice, messageRule: string | null): string {
   if (choice === "any") {

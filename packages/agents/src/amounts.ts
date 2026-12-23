@@ -29,6 +29,41 @@ export function amountInWords(text: string): number | null {
   return lone.length === 1 ? toRupees(lone[0]!) : null;
 }
 
+const YES = /^(?:haa?n?|haa+|ha+n?|yes|yeah|ok|okay|ji|sure|pay|howdu|haudu|sari|aama?|हाँ|हां|हा|जी|ठीक|ಹೌದು|ಸರಿ|ஆமா|ஆமாம்|சரி|হ্যাঁ|হাঁ)(?![\p{L}\p{M}\p{N}])/iu;
+const NO = /(?<![\p{L}\p{M}])(?:no|not|nahi+n?|nah|mat|beda|venda|vendam|नहीं|मत|ಬೇಡ|வேண்டாம்|না)(?![\p{L}\p{M}])/iu;
+
+/**
+ * The amount the owner has just said yes to: Munshi's last message asked about it, and their answer
+ * is a short yes. Live, "Ab Sharma Traders ko ₹17,472 pay karein?" got "haan" while older orders were
+ * unpaid too, so the whole due was a different amount from the one they agreed to.
+ */
+export function agreedAmount(messages: ModelMessage[]): number | null {
+  const answer = lastOwnerText(messages).trim();
+  if (answer.split(/\s+/).length > 4 || !YES.test(answer) || NO.test(answer)) return null;
+  let owner = messages.length - 1;
+  while (owner >= 0 && messages[owner]!.role !== "user") owner--;
+  const asked = messages
+    .slice(0, Math.max(owner, 0))
+    .filter((m) => m.role === "user" || (m.role === "assistant" && plainText(m)))
+    .at(-1);
+  if (asked?.role !== "assistant") return null;
+  const text = plainText(asked);
+  const end = text.lastIndexOf("?");
+  if (end < 0) return null;
+  // Only the question itself: the sentences before it may name other amounts.
+  const question = text.slice(0, end).split(/[!?।\n]|\.(?=\s+\p{Lu})/u).at(-1) ?? "";
+  for (const pattern of NEXT_TO_CURRENCY) {
+    const match = pattern.exec(question);
+    if (match?.[1]) return toRupees(match[1]);
+  }
+  return null;
+}
+
+function plainText(message: ModelMessage): string {
+  if (typeof message.content === "string") return message.content.trim();
+  return message.content.map((part) => (part.type === "text" ? part.text : "")).join(" ").trim();
+}
+
 /** What the owner said last, as text. */
 export function lastOwnerText(messages: ModelMessage[]): string {
   let last: ModelMessage | undefined;

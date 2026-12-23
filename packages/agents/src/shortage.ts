@@ -58,6 +58,24 @@ export function quantitiesInWords(text: string, products: Product[]): { product:
   return [...found.values()];
 }
 
+const UNIT_NAMES: Record<string, string> = { "weight 1": "kg", "weight 0.001": "g", "volume 1": "litre", "volume 0.001": "ml", "bottle 1": "bottle", "box 1": "box" };
+
+/**
+ * The unit the owner said right after this quantity: "Urad dal 10 kg mangwao", 10 gives "kg". Live,
+ * the model left it out, and 10 kg of urad dal was quoted as 10 pieces. Null when the message
+ * doesn't say, or says that number with two different units.
+ */
+export function unitSaid(text: string, quantity: number): string | null {
+  const words = tokens(text);
+  const said = new Set<string>();
+  words.forEach((word, i) => {
+    const next = words[i + 1];
+    const unit = Number(word) === quantity && next ? unitOf(next) : null;
+    if (unit) said.add(UNIT_NAMES[`${unit.kind} ${unit.size}`] ?? (/^(pcs?|pieces?|nos|units?)$/i.test(next!) ? "piece" : "packet"));
+  });
+  return said.size === 1 ? [...said][0]! : null;
+}
+
 /** Asking for more than this many times what is needed, only to reach the wholesaler's minimum, is the owner's call. */
 const MAX_STRETCH = 3;
 
