@@ -1,5 +1,6 @@
 import type { Balance, Customer, KhataStore, LedgerEntry, Memory, PaymentCheck, PaymentLink, PaymentQr, Product, Supplier, SupplierPayout } from "../store";
 import type { SupplierOrder } from "../supplier";
+import { orderGoods, supplierAccount } from "../supplier-account";
 
 /** In-memory KhataStore for tests and evals. Mirrors the Supabase semantics. */
 export class MemoryStore implements KhataStore {
@@ -213,11 +214,19 @@ export class MemoryStore implements KhataStore {
   }
 
   async unpaidSupplierOrders(supplierName: string) {
-    const paying = new Set(this.payouts.filter((p) => p.status === "pending" || p.status === "success").map((p) => p.supplierOrderId));
-    return this.supplierOrders
-      .filter((o) => o.supplier.toLowerCase() === supplierName.toLowerCase() && !paying.has(o.orderId))
-      .map((o) => ({ id: o.orderId, orderRef: o.orderId, totalPaise: o.totalPaise, createdAt: new Date().toISOString() }))
-      .reverse();
+    return (await this.supplierAccount(supplierName)).due;
+  }
+
+  async supplierAccount(supplierName: string) {
+    const isThem = (name: string) => name.toLowerCase() === supplierName.toLowerCase();
+    const ids = new Set(this.suppliers.filter((s) => isThem(s.name)).map((s) => s.id));
+    const now = new Date().toISOString();
+    return supplierAccount(
+      this.supplierOrders
+        .filter((o) => isThem(o.supplier))
+        .map((o) => ({ id: o.orderId, orderRef: o.orderId, totalPaise: o.totalPaise, createdAt: this.supplierOrderTimes.get(o.orderId)?.orderedAt ?? now, goods: orderGoods(o.lines) })),
+      this.payouts.filter((p) => ids.has(p.supplierId)).map((p) => ({ orderId: p.supplierOrderId ?? null, amountPaise: p.amountPaise, status: p.status, hasPage: Boolean(p.paymentUrl) })),
+    );
   }
 
   charts: { id: string; title: string; png: Uint8Array }[] = [];

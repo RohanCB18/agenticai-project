@@ -53,8 +53,10 @@ export type Memory = { id: string; fact: string; customerId: string | null; crea
  * pay only a verified account, and can never add or change one.
  */
 export type Supplier = { id: string; name: string; aliases: string[]; account: string | null; verified: boolean };
-/** A wholesaler order not yet paid (nor being paid). */
-export type SupplierOrderDue = { id: string; orderRef: string; totalPaise: Paise; createdAt: string };
+/** A wholesaler order not yet paid (nor being paid). totalPaise is what is left to pay: of ofPaise, when part of it was paid. */
+export type SupplierOrderDue = { id: string; orderRef: string; totalPaise: Paise; ofPaise?: Paise; createdAt: string; goods?: string | null };
+/** What the shop owes a supplier: orders to pay, newest first, and payment pages made but not paid yet. */
+export type SupplierAccount = { due: SupplierOrderDue[]; pages: { amountPaise: Paise; orderRef: string | null; goods: string | null }[] };
 /** An order the shop placed with a wholesaler, as Munshi recorded it. */
 export type SupplierOrderRecord = {
   orderRef: string;
@@ -105,6 +107,8 @@ export interface KhataStore {
   listSuppliers(): Promise<Supplier[]>;
   /** Orders to a supplier, by name as the wholesaler gave it, that nothing has paid yet. Newest first. */
   unpaidSupplierOrders(supplierName: string): Promise<SupplierOrderDue[]>;
+  /** The same orders, with the payment pages still open: everything the shop owes them. */
+  supplierAccount(supplierName: string): Promise<SupplierAccount>;
   /** The shop's latest orders with wholesalers, newest first. Optional: a store without it can't say where an order is. */
   recentSupplierOrders?(limit: number): Promise<SupplierOrderRecord[]>;
   /** How much of each product sold (product id → quantity) since a time: for planning stock. */

@@ -29,6 +29,11 @@ export function amountInWords(text: string): number | null {
   return lone.length === 1 ? toRupees(lone[0]!) : null;
 }
 
+const HOW_MUCH = /\b(?:kitn[aeiy]|eshtu|yeshtu|estu|evvalavu|evlo|koto|how much)\b|कितन|ಎಷ್ಟು|எவ்வளவு|কত/i;
+
+/** "Sharma Traders ko kitna dena hai?": the owner asks for a figure, so a number in the message isn't it. */
+export const asksHowMuch = (text: string) => HOW_MUCH.test(text);
+
 const YES = /^(?:haa?n?|haa+|ha+n?|yes|yeah|ok|okay|ji|sure|pay|howdu|haudu|sari|aama?|हाँ|हां|हा|जी|ठीक|ಹೌದು|ಸರಿ|ஆமா|ஆமாம்|சரி|হ্যাঁ|হাঁ)(?![\p{L}\p{M}\p{N}])/iu;
 const NO = /(?<![\p{L}\p{M}])(?:no|not|nahi+n?|nah|mat|beda|venda|vendam|नहीं|मत|ಬೇಡ|வேண்டாம்|না)(?![\p{L}\p{M}])/iu;
 

@@ -582,6 +582,60 @@ describe("paying suppliers", () => {
     });
   });
 
+  it("counts money paid for no particular order, and an order waiting on its payment page", async () => {
+    // Live, 23 Dec 2026: ₹2,600 paid by amount never came off, and a page nobody had paid hid its order.
+    store.payouts = [
+      { id: "pay_1", supplierId: "sup_1", status: "success", amountPaise: 260000, utr: "U1", reason: null },
+      { id: "pay_2", supplierId: "sup_1", supplierOrderId: "ST-2", status: "pending", amountPaise: 150000, utr: null, reason: null, paymentUrl: "https://payments-test.cashfree.com/links/x" },
+    ];
+    const out = await tools.supplierDues.execute!({ supplierName: "Sharma Traders" }, ctx);
+    expect(out).toMatchObject({
+      totalOwed: "₹3,100",
+      payableNow: "₹1,600",
+      unpaidOrders: [{ orderId: "ST-1", amount: "₹1,600", partPaid: "₹1,600 left of ₹4,200" }],
+      waitingOnPaymentPage: [{ amount: "₹1,500" }],
+      hint: expect.stringMatching(/₹3,100 is owed in all.*₹1,500 is waiting on a payment page.*whether to pay the other ₹1,600 now/),
+    });
+    // With an amount named, the only total it can say is the whole one.
+    const named = await tools.supplierDues.execute!({ supplierName: "Sharma Traders", amount: 100 }, ctx);
+    expect(named).toMatchObject({ totalOwed: "₹3,100", ownerAsked: "₹100", hint: expect.stringContaining("the ₹3,100 owed in all") });
+    expect(named).not.toHaveProperty("payableNow");
+    // Only the page is left: never offered to be paid a second way.
+    store.payouts[0]!.amountPaise = 420000;
+    expect(await tools.supplierDues.execute!({ supplierName: "Sharma Traders" }, ctx)).toMatchObject({ payableNow: "₹0", totalOwed: "₹1,500", hint: expect.stringContaining("it could be paid twice") });
+  });
+
+  it("doesn't take another number for a payment when the owner asks how much is owed", async () => {
+    const said = (content: string) => ({ messages: [{ role: "user", content }] }) as never;
+    const asked = await tools.supplierDues.execute!({ supplierName: "Sharma Traders" }, said("Rohan ne 100 diye aur Sharma Traders ko kitna dena hai?"));
+    expect(asked).toMatchObject({ totalDue: "₹5,700" });
+    expect(asked).not.toHaveProperty("ownerAsked");
+    expect(await tools.supplierDues.execute!({ supplierName: "Sharma Traders" }, said("Sharma Traders ko 100 bhej do"))).toMatchObject({ ownerAsked: "₹100" });
+    // Both at once: the total first, then the amount they named.
+    expect(await tools.supplierDues.execute!({ supplierName: "Sharma Traders", amount: 500 }, said("Sharma Traders ka kitna baaki hai? 500 bhej do"))).toMatchObject({
+      ownerAsked: "₹500",
+      hint: expect.stringMatching(/^First tell the owner ₹5,700 is owed in all/),
+    });
+  });
+
+  it("works out who is meant when the owner names no supplier", async () => {
+    store.suppliers.push({ id: "sup_2", name: "Gupta Wholesale", aliases: [], account: null, verified: false });
+    for (const supplierName of [undefined, "wholesaler", "Supplier"]) {
+      expect(await tools.supplierDues.execute!({ supplierName }, ctx)).toMatchObject({ status: "dues", supplier: "Sharma Traders", totalDue: "₹5,700" });
+    }
+    store.supplierOrders.push({ ...order("GW-1", 90000), supplier: "Gupta Wholesale" });
+    expect(await tools.supplierDues.execute!({}, ctx)).toMatchObject({
+      status: "all_suppliers",
+      suppliers: [
+        { name: "Sharma Traders", owed: "₹5,700" },
+        { name: "Gupta Wholesale", owed: "₹900" },
+      ],
+      totalOwed: "₹6,600",
+    });
+    store.supplierOrders = [];
+    expect(await tools.supplierDues.execute!({}, ctx)).toMatchObject({ status: "all_suppliers", suppliers: [], hint: expect.stringContaining("Nothing is due") });
+  });
+
   it("lists past payments with their dates, so an old one isn't reported as today's", async () => {
     // Live on 28 Nov: "pay kar diya Sharma Traders ko?" got "Haan, 100 rupaye pahunch gaye", the
     // ₹100 of 26 Nov, remembered from the chat, while that day's restock was never ordered.
@@ -620,7 +674,7 @@ describe("paying suppliers", () => {
     expect(out).toMatchObject({ hint: expect.stringContaining("whether to pay ₹5,700") });
   });
 
-  it("makes a Cashfree payment page for a verified supplier, and stops showing the order as due", async () => {
+  it("makes a Cashfree payment page for a verified supplier, and stops offering the order to be paid again", async () => {
     const out = await tools.paySupplier.execute!({ supplierName: "Sharma", amount: 4200 }, ctx);
     expect(out).toMatchObject({
       status: "pay_link",
@@ -635,7 +689,7 @@ describe("paying suppliers", () => {
       "💸 Payment page for Sharma Traders ₹4,200 · pay it and Cashfree sends it to UPI su•••@upi",
     ]);
     expect(store.payouts).toEqual([expect.objectContaining({ supplierId: "sup_1", amountPaise: 420000, supplierOrderId: "ST-1" })]);
-    expect(await tools.supplierDues.execute!({ supplierName: "Sharma Traders" }, ctx)).toMatchObject({ totalDue: "₹1,500" });
+    expect(await tools.supplierDues.execute!({ supplierName: "Sharma Traders" }, ctx)).toMatchObject({ totalOwed: "₹5,700", payableNow: "₹1,500" });
   });
 
   it("reports a payment Cashfree finished at once, and one it refused", async () => {

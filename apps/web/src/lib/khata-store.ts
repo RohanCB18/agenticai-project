@@ -1,5 +1,5 @@
 import "server-only";
-import { type Balance, type Customer, defaultAlertLevel, type KhataStore, type LedgerEntry, type PaymentLink, type Product, type Supplier, type SupplierOrderRecord, type SupplierPayout } from "@munshi/agents";
+import { type Balance, type Customer, defaultAlertLevel, type KhataStore, type LedgerEntry, orderGoods, type PaymentLink, type Product, type Supplier, supplierAccount, type SupplierOrderRecord, type SupplierPayout } from "@munshi/agents";
 import { formatINR } from "@munshi/db";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { cashfreeSendsSms, createPaymentLink as createCashfreeLink, createUpiQr } from "@/lib/cashfree";
@@ -456,32 +456,45 @@ export function createSupabaseKhataStore(db: SupabaseClient, merchantId: string,
     },
 
     async unpaidSupplierOrders(supplierName) {
+      return (await store.supplierAccount(supplierName)).due;
+    },
+
+    async supplierAccount(supplierName) {
       // Wholesalers name themselves on orders; match that name exactly, ignoring case.
       const exact = supplierName.replace(/[\\%_]/g, (c) => `\\${c}`);
       const orders = must(
         await db
           .from("supplier_orders")
-          .select("id, order_ref, total_paise, created_at")
+          .select("id, order_ref, total_paise, created_at, lines")
           .eq("merchant_id", merchantId)
           .ilike("supplier", exact)
           .neq("status", "cancelled")
           .order("created_at", { ascending: false })
-          .limit(20),
+          .limit(1000),
         "List supplier orders",
-      ) as { id: string; order_ref: string; total_paise: number | string; created_at: string }[];
-      if (orders.length === 0) return [];
-      const { data: paying, error } = await db
-        .from("supplier_payouts")
-        .select("supplier_order_id")
-        .eq("merchant_id", merchantId)
-        .in("status", ["pending", "success"])
-        .in(
-          "supplier_order_id",
-          orders.map((o) => o.id),
-        );
-      if (error) throw new Error(`Read supplier payouts failed: ${error.message}`);
-      const paid = new Set((paying ?? []).map((p) => p.supplier_order_id as string));
-      return orders.filter((o) => !paid.has(o.id)).map((o) => ({ id: o.id, orderRef: o.order_ref, totalPaise: Number(o.total_paise), createdAt: o.created_at }));
+      ) as { id: string; order_ref: string; total_paise: number | string; created_at: string; lines: SupplierOrderRecord["lines"] | null }[];
+      if (orders.length === 0) return { due: [], pages: [] };
+      const suppliers = must(await db.from("suppliers").select("id").eq("merchant_id", merchantId).ilike("name", exact), "Read supplier") as { id: string }[];
+      const payments = suppliers.length
+        ? (must(
+            await db
+              .from("supplier_payouts")
+              .select("supplier_order_id, amount_paise, status, payment_url")
+              .eq("merchant_id", merchantId)
+              .in("status", ["pending", "success"])
+              .in(
+                "supplier_id",
+                suppliers.map((s) => s.id),
+              )
+              .order("created_at", { ascending: false })
+              .limit(1000),
+            "Read supplier payouts",
+          ) as { supplier_order_id: string | null; amount_paise: number | string; status: SupplierPayout["status"]; payment_url: string | null }[])
+        : [];
+      return supplierAccount(
+        orders.map((o) => ({ id: o.id, orderRef: o.order_ref, totalPaise: Number(o.total_paise), createdAt: o.created_at, goods: orderGoods(o.lines) })),
+        payments.map((p) => ({ orderId: p.supplier_order_id, amountPaise: Number(p.amount_paise), status: p.status, hasPage: Boolean(p.payment_url) })),
+      );
     },
 
     async paySupplier({ supplier, amountPaise, supplierOrderId }): Promise<SupplierPayout> {

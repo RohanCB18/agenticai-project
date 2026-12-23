@@ -13,7 +13,7 @@ import type { KhataStore } from "./store";
 /** Words for paying in Munshi's question. */
 const PAY = /\b(pay|payment|bhej\w*|bhugtan|chuka\w*|paisa|paise|transfer|send|kalisi?\w*|kodl\w*|anupp\w*)\b|पे\b|पेमेंट|भुगतान|भेज|चुका|ಪೇ|ಪಾವತಿ|ಕಳುಹಿಸ|ಕಳಿಸ|செலுத்த|அனுப்ப|পেমেন্ট|পাঠা/iu;
 
-type Dues = { status?: unknown; supplier?: unknown; paid?: unknown; total?: unknown; totalDue?: unknown; ownerAsked?: unknown };
+type Dues = { status?: unknown; supplier?: unknown; paid?: unknown; total?: unknown; totalDue?: unknown; payableNow?: unknown; ownerAsked?: unknown };
 
 /** What Munshi's last question was about: an order it had just placed, or dues it had just looked up. */
 function askedAbout(messages: ModelMessage[]): { supplier: string; amount: number | null; ownerAsked: number | null } | null {
@@ -30,7 +30,7 @@ function askedAbout(messages: ModelMessage[]): { supplier: string; amount: numbe
   if (last.toolName === "placeSupplierOrder" && value.status === "ordered" && value.paid === false) return { supplier: value.supplier, amount: rupees(value.total), ownerAsked: null };
   if (last.toolName === "supplierDues" && value.status === "dues") {
     const ownerAsked = rupees(value.ownerAsked);
-    return { supplier: value.supplier, amount: ownerAsked ?? rupees(value.totalDue), ownerAsked };
+    return { supplier: value.supplier, amount: ownerAsked ?? rupees(value.payableNow ?? value.totalDue), ownerAsked };
   }
   return null;
 }

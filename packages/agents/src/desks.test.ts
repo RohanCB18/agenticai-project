@@ -32,6 +32,14 @@ describe("routeMessage", () => {
     expect(prompts).toHaveLength(0);
   });
 
+  it("sends a message about a supplier to the stock desk without asking the model", async () => {
+    // Live, "sharma traders ko abhi total kitna dena hai" went to collections, which has customers only.
+    const { model, prompts } = router("collections");
+    const asked: ModelMessage[] = [{ role: "user", content: "sharma traders ko abhi total kitna dena hai" }];
+    expect(await routeMessage(model, asked, false, null, true)).toMatchObject({ desk: "stock", by: "supplier" });
+    expect(prompts).toHaveLength(0);
+  });
+
   it("shows Munshi's last words only when the owner just answers them", async () => {
     const { model, prompts } = router("collections");
     const asked: ModelMessage[] = [

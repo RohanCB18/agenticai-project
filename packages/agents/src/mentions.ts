@@ -41,10 +41,21 @@ function describe({ word, customers, products, suppliers = [] }: Mention) {
   const names = [
     ...customers.map((name) => `the customer ${name}`),
     ...products.map((name) => `the product ${name}`),
-    ...suppliers.map((name) => `the supplier ${name}, paid with supplierDues then paySupplier`),
+    ...suppliers.map((name) => `the supplier ${name}, paid with supplierDues then paySupplier (supplierDues also says what the shop owes them)`),
   ];
   return names.length === 1 ? `"${word}" is ${names[0]}` : `"${word}" could be ${names.join(" or ")}`;
 }
+
+/** A supplier without a name: "wholesaler ko kitna dena hai?" */
+const SUPPLIER_WORD = /\b(?:w?hole ?sell?ers?|w?hole ?salers?|suppl[iy]+ers?|distributors?|stockists?)\b|होलसेल|सप्लाय|डिस्ट्रीब्यूटर|ಹೋಲ್\u200c?ಸೇಲ|ಸಪ್ಲೈ|ಸಪ್ಲಾಯ/i;
+
+/**
+ * True when the message is about a supplier and no customer. That is always the stock desk's: live,
+ * "Sharma Traders ko abhi total kitna dena hai" went to the collections desk, which only knows what
+ * customers owe, and the owner heard about Rohan's ₹390 instead. "Wholesaler ko kitna dena hai?"
+ * still went there 2 times in 8 with the router told about it, so that word counts too.
+ */
+export const onlyAboutSupplier = (text: string, mentions: Mention[]) => (SUPPLIER_WORD.test(text) || mentions.some((m) => m.suppliers?.length)) && !mentions.some((m) => m.customers.length > 0);
 
 /** The closing note for the desk: what the owner's words refer to in this shop. */
 export function mentionsNote(mentions: Mention[]): string | null {

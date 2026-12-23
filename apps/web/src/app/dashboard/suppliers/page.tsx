@@ -55,9 +55,10 @@ async function Suppliers() {
 
   // Orders the shop hasn't paid for: without them, a list of payments reads as if an order were missing.
   const store = createSupabaseKhataStore(supabase, merchant.id, { source: "chat", actor: "owner" });
-  const unpaid = (await Promise.all((suppliers ?? []).map(async (s) => (await store.unpaidSupplierOrders(s.name)).map((o) => ({ ...o, supplier: s.name })))))
-    .flat()
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const accounts = await Promise.all((suppliers ?? []).map(async (s) => ({ supplier: s.name as string, ...(await store.supplierAccount(s.name)) })));
+  const unpaid = accounts.flatMap((a) => a.due.map((o) => ({ ...o, supplier: a.supplier }))).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  // Payment pages not paid yet: owed too, and paid with "Pay now" below, not a second time from here.
+  const onPages = accounts.flatMap((a) => a.pages).reduce((sum, p) => sum + p.amountPaise, 0);
   // What was in each order, so a row says what the money is for.
   const { data: orders } = unpaid.length
     ? await supabase.from("supplier_orders").select("id, lines, status").in("id", unpaid.map((o) => o.id))
@@ -73,7 +74,7 @@ async function Suppliers() {
         <div className="flex min-w-0 flex-col gap-4">
       {unpaid.length > 0 && (
         <Card>
-          <CardHeader icon={<Clock />} title={`${formatINR(unpaidTotal)} to pay`} description={`${unpaid.length} order${unpaid.length === 1 ? "" : "s"} not paid yet`} />
+          <CardHeader icon={<Clock />} title={`${formatINR(unpaidTotal)} to pay`} description={`${unpaid.length} order${unpaid.length === 1 ? "" : "s"} not paid yet${onPages ? `. Another ${formatINR(onPages)} waits on a payment page below` : ""}`} />
           <ul className="divide-y divide-line border-t border-line">
             {unpaid.slice(0, 10).map((o) => (
               <li key={o.id} className="flex items-center justify-between gap-4 px-5 py-3">
@@ -83,6 +84,7 @@ async function Suppliers() {
                   <p className="text-sm text-muted">
                     {orderOf.get(o.id)?.delivered ? "Delivered, ordered " : "Ordered "}
                     {new Date(o.createdAt).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" })}, order {o.orderRef}
+                    {o.ofPaise ? `. Part paid, was ${formatINR(o.ofPaise)}` : ""}
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-4">

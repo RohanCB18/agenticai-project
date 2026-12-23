@@ -383,18 +383,32 @@ function output(name: string, out: Record<string, unknown>): ReactNode {
   if (name === "makeChart" && out.status === "nothing_to_chart") return <p className="text-muted">Nothing to draw: {String(out.summary)}</p>;
 
   if (name === "supplierDues" && out.status === "dues") {
-    const orders = (out.unpaidOrders ?? []) as { orderId: string; amount: string; date: string }[];
+    const orders = (out.unpaidOrders ?? []) as { orderId: string; amount: string; partPaid?: string; goods?: string; date: string }[];
+    const pages = (out.waitingOnPaymentPage ?? []) as { amount: string; goods?: string }[];
     return (
       <div className="flex flex-col gap-1">
         {orders.map((o) => (
           <div key={o.orderId} className="flex justify-between gap-6">
             <span>
-              {o.orderId} <span className="text-muted">· {o.date}</span>
+              {o.goods ?? o.orderId}{" "}
+              <span className="text-muted">
+                <span className="whitespace-nowrap">{o.date}</span>
+                {o.partPaid ? `, ${o.partPaid}` : ""}
+              </span>
             </span>
             <span className="font-mono tabular-nums">{o.amount}</span>
           </div>
         ))}
-        <p className="mt-1 border-t border-line pt-1 font-medium">Due {String(out.totalDue)}</p>
+        {out.moreUnpaidOrders ? <p className="text-muted">and {String(out.moreUnpaidOrders)} more orders</p> : null}
+        {pages.map((p, i) => (
+          <div key={`page-${i}`} className="flex justify-between gap-6">
+            <span>
+              {p.goods ?? "Payment"} <span className="text-muted">payment page sent, not paid yet</span>
+            </span>
+            <span className="font-mono tabular-nums">{p.amount}</span>
+          </div>
+        ))}
+        <p className="mt-1 border-t border-line pt-1 font-medium">Due {String(out.totalOwed ?? out.totalDue)}</p>
         <p className="text-muted">Pays to {String(out.payTo)}</p>
       </div>
     );

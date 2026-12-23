@@ -14,14 +14,14 @@ import {
   nothingToChart,
   salesChartSkipsUdhaar,
 } from "./charts";
-import { agreedAmount, amountInWords, lastOwnerText } from "./amounts";
+import { agreedAmount, amountInWords, asksHowMuch, lastOwnerText } from "./amounts";
 import { paymentHabits } from "./habits";
 import { restockItems } from "./restock";
 import { coversHsn, type GstPassage, gstCitation, type KnowledgeBase, officialHsn, officialRates, sameGoods } from "./knowledge";
 import { ownerWasAskedAboutRepeat } from "./threads";
 import { rankByName } from "./match";
 import { rankProducts, tooClose } from "./staples";
-import type { Customer, KhataStore, Product, Supplier } from "./store";
+import type { Customer, KhataStore, Product, Supplier, SupplierAccount } from "./store";
 import { askFor, latestQuoteId, type QuoteRequestItem, readQuote, SupplierError, type SupplierAgent, type SupplierQuote } from "./supplier";
 import { planItems, planStock } from "./planning";
 import { quantitiesInWords, quoteForShortage, unitSaid } from "./shortage";
@@ -181,7 +181,13 @@ const PAST_PAYMENTS_NOTE =
 const ADD_ACCOUNT_HINT =
   "Munshi can't add or change where money goes. Tell the owner to add the supplier's UPI ID or bank account in Munshi's dashboard (Suppliers), confirm it with the supplier, and then ask again.";
 
+/** Everything owed to a supplier, with what waits on a payment page. */
+const owedIn = (account: SupplierAccount) => [...account.due.map((o) => o.totalPaise), ...account.pages.map((p) => p.amountPaise)].reduce((sum, paise) => sum + paise, 0);
+
 type ResolvedSupplier = { ok: true; supplier: Supplier } | { ok: false; result: Record<string, unknown> };
+
+/** "Wholesaler ko kitna dena hai?" names nobody: it is about whoever the shop owes. */
+const ANY_SUPPLIER = /^(?:the |my |our |all )?(?:wholesalers?|suppliers?|distributors?|dealers?|traders?|all|everyone|sab)$/i;
 
 async function resolveSupplier(store: KhataStore, name: string): Promise<ResolvedSupplier> {
   const matches = rankByName(name, await store.listSuppliers());
@@ -216,15 +222,22 @@ export function belowMinimumHint(quote: SupplierQuote) {
  * or the whole due if they named none. Live, "Sharma Traders ko 100 rupaye payment kar do" got
  * "poora 3,900 payment karun?", and "haan" paid ₹3,900.
  */
-export function payQuestionHint(askedPaise: number | null, duePaise: number) {
+export function payQuestionHint(askedPaise: number | null, duePaise: number, waitingPaise = 0) {
   const then = "Only if they say yes, call paySupplier with that amount; the owner then approves it with a button.";
+  if (askedPaise === null && waitingPaise > 0) {
+    const waiting = formatINR(waitingPaise);
+    const page = `${waiting} is waiting on a payment page Munshi already sent, not paid yet`;
+    if (duePaise === 0) return `Tell the owner ${waiting} is still owed: ${page}. Ask them to pay on that page (it is on the Suppliers page of the dashboard too). Don't offer to pay it another way: it could be paid twice.`;
+    return `Tell the owner ${formatINR(duePaise + waitingPaise)} is owed in all, and that ${page}. Then say where a payment would go and ask one yes-or-no question: whether to pay the other ${formatINR(duePaise)} now. ${then}`;
+  }
   if (askedPaise === null) {
     if (duePaise === 0) return "Nothing is due to this supplier. Tell the owner, and ask how much to pay if they still want to.";
     return `Tell the owner ${formatINR(duePaise)} is due and where it would go, then ask one yes-or-no question: whether to pay ${formatINR(duePaise)}. ${then}`;
   }
   const asked = formatINR(askedPaise);
-  const over = askedPaise > duePaise ? ` It is more than the ${formatINR(duePaise)} due: say so.` : "";
-  return `The owner asked to pay ${asked}. Say where it would go (you may mention the ${formatINR(duePaise)} due), then ask one yes-or-no question about paying ${asked}, never a different amount: don't offer the whole due instead, even if you did before.${over} ${then}`;
+  const waits = waitingPaise > 0 ? `, as ${formatINR(waitingPaise)} waits on a payment page already sent` : "";
+  const over = askedPaise > duePaise ? ` It is more than the ${formatINR(duePaise)} due${waits}: say so.` : "";
+  return `The owner asked to pay ${asked}. Say where it would go (you may mention the ${formatINR(duePaise + waitingPaise)} ${waitingPaise > 0 ? "owed in all" : "due"}), then ask one yes-or-no question about paying ${asked}, never a different amount: don't offer the whole due instead, even if you did before.${over} ${then}`;
 }
 
 const HSN_CODE = /^\d{4}(\s?\d{2}){0,2}$/;
@@ -622,7 +635,7 @@ export function createKhataTools(store: KhataStore, shopName = "your shop", opti
     }),
 
     getBalances: tool({
-      description: "Show who owes the shop money. Pass a name for one customer, or omit it for everyone with dues.",
+      description: "Show which customers owe the shop money. Pass a name for one customer, or omit it for everyone with dues. Not what the shop owes a supplier: that is supplierDues.",
       inputSchema: z.object({ customerName: z.string().optional() }),
       execute: async ({ customerName }) => {
         let customerId: string | undefined;
@@ -1207,21 +1220,53 @@ export function createKhataTools(store: KhataStore, shopName = "your shop", opti
 
     supplierDues: tool({
       description:
-        "What the shop owes a supplier or wholesaler (their orders not yet paid) and where a payment would go. Call before paySupplier and tell the owner the amount and the account.",
+        "What the shop owes a supplier or wholesaler (their orders not yet paid) and where a payment would go. Use it for \"Sharma Traders ko kitna dena hai?\" and \"wholesaler ka kitna baaki hai?\", and call it before paySupplier; tell the owner the amount and the account.",
       inputSchema: z.object({
-        supplierName: z.string(),
+        supplierName: z.string().optional().describe("The supplier the owner named. Leave out when they named none."),
         amount: Rupees.optional().describe("The amount the owner said to pay, if they named one ('Sharma ko 100 de do' is 100). Leave out if they didn't."),
       }),
       execute: async ({ supplierName, amount }, { messages }) => {
         // The owner's own amount, read from their message when the model didn't pass it: live,
         // "Sharma Traders ko 100 rupaye payment kar do" twice got "poora 3,900 payment karun?".
-        amount ??= amountInWords(lastOwnerText(messages)) ?? undefined;
+        // "Rohan ne 100 diye aur Sharma Traders ko kitna dena hai?": the ₹100 is Rohan's, not a payment.
+        const howMuch = asksHowMuch(lastOwnerText(messages));
+        if (!howMuch) amount ??= amountInWords(lastOwnerText(messages)) ?? undefined;
+        if (!supplierName || ANY_SUPPLIER.test(supplierName.trim())) {
+          const names = (await store.listSuppliers()).map((s) => s.name);
+          if (supplier && !names.some((n) => n.toLowerCase() === supplier.name.toLowerCase())) names.push(supplier.name);
+          const all = await Promise.all(names.map(async (name) => ({ name, owed: owedIn(await store.supplierAccount(name)) })));
+          const owing = all.filter((s) => s.owed > 0);
+          if (owing.length !== 1) {
+            return {
+              status: "all_suppliers",
+              suppliers: owing.map((s) => ({ name: s.name, owed: formatINR(s.owed) })),
+              totalOwed: formatINR(owing.reduce((sum, s) => sum + s.owed, 0)),
+              hint: owing.length ? "Tell the owner how much each supplier is owed, and the total. To pay, ask which one." : "Nothing is due to any supplier. Tell the owner.",
+            };
+          }
+          supplierName = owing[0]!.name;
+        }
         const r = await resolveSupplier(store, supplierName);
         const name = r.ok ? r.supplier.name : supplierName;
-        const orders = await store.unpaidSupplierOrders(name);
+        const account = await store.supplierAccount(name);
+        const orders = account.due;
         const due = orders.reduce((sum, o) => sum + o.totalPaise, 0);
-        const unpaid = orders.slice(0, 5).map((o) => ({ orderId: o.orderRef, amount: formatINR(o.totalPaise), date: o.createdAt.slice(0, 10) }));
-        if (!r.ok) return { ...r.result, unpaidOrders: unpaid, totalDue: formatINR(due) };
+        const waiting = owedIn(account) - due;
+        const unpaid = orders.slice(0, 5).map((o) => ({
+          orderId: o.orderRef,
+          amount: formatINR(o.totalPaise),
+          ...(o.ofPaise ? { partPaid: `${formatINR(o.totalPaise)} left of ${formatINR(o.ofPaise)}` } : {}),
+          ...(o.goods ? { goods: o.goods } : {}),
+          date: o.createdAt.slice(0, 10),
+        }));
+        const open = {
+          ...(orders.length > 5 ? { moreUnpaidOrders: orders.length - 5 } : {}),
+          ...(waiting > 0 ? { waitingOnPaymentPage: account.pages.map((p) => ({ amount: formatINR(p.amountPaise), ...(p.goods ? { goods: p.goods } : {}) })) } : {}),
+          // Named totalDue beside a waiting page, what can be paid now was read out as the total.
+          // With an amount named, it isn't needed at all.
+          ...(waiting > 0 ? { totalOwed: formatINR(due + waiting), ...(amount ? {} : { payableNow: formatINR(due) }) } : { totalDue: formatINR(due) }),
+        };
+        if (!r.ok) return { ...r.result, unpaidOrders: unpaid, ...open };
         // Past payments, each with its date: live, "pay kar diya?" was answered with a payment two
         // days old as if it were today's, from the chat's memory.
         const paid = ((await store.recentSupplierPayouts?.(r.supplier.id)) ?? []).map((p) => ({
@@ -1232,7 +1277,7 @@ export function createKhataTools(store: KhataStore, shopName = "your shop", opti
         }));
         const history = paid.length ? { recentPayments: paid, paymentsNote: PAST_PAYMENTS_NOTE } : {};
         if (!r.supplier.account || !r.supplier.verified) {
-          return { status: "no_payout_account", supplier: name, unpaidOrders: unpaid, totalDue: formatINR(due), ...history, hint: ADD_ACCOUNT_HINT };
+          return { status: "no_payout_account", supplier: name, unpaidOrders: unpaid, ...open, ...history, hint: `If the owner asked how much is owed, tell them ${formatINR(due + waiting)}. ${ADD_ACCOUNT_HINT}` };
         }
         // Asked and answered already ("₹17,472 pay karein?" "haan"): only for an amount that is really owed.
         const saidYesTo = agreedAmount(messages);
@@ -1245,7 +1290,7 @@ export function createKhataTools(store: KhataStore, shopName = "your shop", opti
             supplier: name,
             payTo: r.supplier.account,
             unpaidOrders: unpaid,
-            totalDue: formatINR(due),
+            ...open,
             ownerAgreed: formatINR(agreedPaise),
             ...history,
             hint: `The owner has just said yes to paying ${formatINR(agreedPaise)}. Call paySupplier now with ${agreed}; the app shows them a button. Don't ask again, and never change the amount to the whole due.`,
@@ -1257,10 +1302,10 @@ export function createKhataTools(store: KhataStore, shopName = "your shop", opti
           supplier: name,
           payTo: r.supplier.account,
           unpaidOrders: unpaid,
-          totalDue: formatINR(due),
+          ...open,
           ...(askedPaise ? { ownerAsked: formatINR(askedPaise) } : {}),
           ...history,
-          hint: payQuestionHint(askedPaise, due),
+          hint: `${askedPaise && howMuch ? `First tell the owner ${formatINR(due + waiting)} is owed in all. ` : ""}${payQuestionHint(askedPaise, due, waiting)}`,
         };
       },
     }),

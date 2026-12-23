@@ -8,7 +8,7 @@ import type { KnowledgeBase } from "./knowledge";
 import { chosenLanguageRule, plainlyHindi, standingLanguage, withoutOldLanguageWishes } from "./language-choice";
 import type { KhataStore } from "./store";
 import type { SupplierAgent } from "./supplier";
-import { findMentions, type Mention, mentionsHint, mentionsNote } from "./mentions";
+import { findMentions, type Mention, mentionsHint, mentionsNote, onlyAboutSupplier } from "./mentions";
 import { completedActions, heldBack, reportsEntry } from "./receipts";
 import { passToRightDesk } from "./redirect";
 import { forgetOldToolResults, withoutOldSlips } from "./threads";
@@ -200,7 +200,7 @@ export function createKhataAgent({ model: baseModel, store, shopName, language, 
   const routeFor = (messages: ModelMessage[]) => {
     route ??= specialists
       ? mentionsFor(messages)
-          .then((found) => routeMessage(model, messages, asksForQr(messages), mentionsHint(found)))
+          .then((found) => routeMessage(model, messages, asksForQr(messages), mentionsHint(found), onlyAboutSupplier(latestOwnerText(messages) ?? "", found)))
           .then((r) => (onRoute?.(r), r))
       : Promise.resolve<Route>({ desk: "general", by: "fallback", ms: 0, tokens: 0 });
     return route;
