@@ -22,7 +22,7 @@ import { ownerWasAskedAboutRepeat } from "./threads";
 import { rankByName } from "./match";
 import { rankProducts, tooClose } from "./staples";
 import type { Customer, KhataStore, Product, Supplier } from "./store";
-import { askFor, latestQuoteId, type QuoteRequestItem, readQuote, SupplierError, type SupplierAgent } from "./supplier";
+import { askFor, latestQuoteId, type QuoteRequestItem, readQuote, SupplierError, type SupplierAgent, type SupplierQuote } from "./supplier";
 import { planItems, planStock } from "./planning";
 import { quantitiesInWords, quoteForShortage, unitSaid } from "./shortage";
 
@@ -197,6 +197,19 @@ async function resolveSupplier(store: KhataStore, name: string): Promise<Resolve
 const ORDER_COMING_MS = 7 * 86_400_000;
 
 const NO_SUPPLIER = { status: "no_supplier", hint: "Tell the owner no wholesaler is connected to Munshi yet." };
+
+/**
+ * A quote under the wholesaler's minimum can't be ordered. Live, "Total ₹750. Order karun?" got a
+ * "haan" and a button, and only then "order place nahi ho saka".
+ */
+export function belowMinimumHint(quote: SupplierQuote) {
+  const minimumPaise = (amountInWords(quote.minimumOrder) ?? 0) * 100;
+  const only = quote.lines.length === 1 ? quote.lines[0]! : null;
+  const enough = only && quote.totalPaise > 0 && minimumPaise > quote.totalPaise ? Math.ceil((only.quantity * minimumPaise) / quote.totalPaise) : null;
+  return `This can't be ordered yet: it is ${quote.total} and ${quote.supplier} takes orders from ${quote.minimumOrder}. Say so, and never ask whether to order it as it is. ${
+    enough ? `End with one yes-or-no question, whether to make it ${enough} ${only!.unit}` : "Ask what else to add"
+  }. When they answer, call askSupplierQuote again with everything they want.`;
+}
 
 /**
  * The one yes-or-no question to ask before paying a supplier: about the amount the owner named,
@@ -995,7 +1008,7 @@ export function createKhataTools(store: KhataStore, shopName = "your shop", opti
             payment: quote.payment,
             ...(quote.meetsMinimum ? {} : { belowMinimum: `${quote.supplier} takes orders from ${quote.minimumOrder}` }),
             quoteId: quote.quoteId,
-            hint: "Tell the owner the items, total and delivery, and ask whether to order. Only if they say yes, call placeSupplierOrder.",
+            hint: quote.meetsMinimum ? "Tell the owner the items, total and delivery, and ask whether to order. Only if they say yes, call placeSupplierOrder." : belowMinimumHint(quote),
           };
         } catch (error) {
           return supplierDown(supplier.name, error);
@@ -1061,7 +1074,9 @@ export function createKhataTools(store: KhataStore, shopName = "your shop", opti
             answer,
             ...quoted,
             hint: quote?.quoteId
-              ? "Tell the owner what the wholesaler said and its quote, and ask whether to order. Only if they say yes, call placeSupplierOrder."
+              ? quote.meetsMinimum
+                ? "Tell the owner what the wholesaler said and its quote, and ask whether to order. Only if they say yes, call placeSupplierOrder."
+                : belowMinimumHint(quote)
               : "Tell the owner what the wholesaler said, in your words. Never add a price or date it didn't give.",
           };
         } catch (error) {
@@ -1220,7 +1235,8 @@ export function createKhataTools(store: KhataStore, shopName = "your shop", opti
           return { status: "no_payout_account", supplier: name, unpaidOrders: unpaid, totalDue: formatINR(due), ...history, hint: ADD_ACCOUNT_HINT };
         }
         // Asked and answered already ("₹17,472 pay karein?" "haan"): only for an amount that is really owed.
-        const agreed = amount ? null : agreedAmount(messages);
+        const saidYesTo = agreedAmount(messages);
+        const agreed = !amount || amount === saidYesTo ? saidYesTo : null;
         const agreedPaise = agreed ? rupeesToPaise(agreed) : null;
         const owed = agreedPaise !== null && (agreedPaise === due || orders.some((o) => o.totalPaise === agreedPaise));
         if (owed) {

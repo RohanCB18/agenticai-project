@@ -1,4 +1,5 @@
 import type { ModelMessage } from "ai";
+import { plainlyHindi } from "./language-choice";
 
 // Conversation threads for channels with no browser to hold the history (WhatsApp, phone).
 // The server stores the AI SDK model messages and replays them on each new message.
@@ -72,7 +73,59 @@ export function toolOutputs(messages: ModelMessage[], toolName: string): unknown
   return outputs;
 }
 
+/** A reply that says Munshi has no tool for something. It is told never to speak of tools, so it is always a slip. */
+const SAYS_NO_TOOL = /(?:\btools?\b|टूल|ಟೂಲ್|டூல்|টুল)[^.?!।]*(?:\b(?:nahi+n?|not|illa|nei|illai)\b|नहीं|ಇಲ್ಲ|இல்லை|নেই)|\b(?:no|don'?t have|without)\b[^.?!]*\btools?\b/iu;
+// Everyday Kannada and Bengali words in English letters, none of them Hindi or English words.
+const NOT_HINDI = /\b(?:inda|aagide|agide|sigutte|barutte|athava|moolaka|iga|eega|indu|bandide|diyeche|diyechhe|korben|korbo|korte|hobe|kintu|bolechen|naki|kichu)\b/i;
+const HINDI_REPLY = /\b(?:karun|karoon|karein|kare|hai|hain|ka|ko|aur|gaya|gayi)\b/i;
+
+const textIn = (message: ModelMessage) =>
+  typeof message.content === "string" ? message.content : message.content.map((part) => (part.type === "text" ? part.text : "")).join(" ");
+
+/** How many of the owner's earlier messages, with what followed each, the model reads. */
+const EXCHANGES_READ = 6;
+
+/**
+ * The chat as the model should read it. Models copy how earlier replies went more than they follow
+ * rules. Live, 23 Dec 2026, one old "yahan payment ka tool nahi hai" was repeated for every later
+ * payment, by a desk that had the tool, and a Bengali and a Kannada reply left words of both in Hindi
+ * ones. So before the owner's latest message only the recent exchanges are read, without the model's
+ * own thinking, and without the ones where it said it had no tool or, unless the owner may still be
+ * answering it, mixed languages. An exchange goes whole: with only the reply gone, the owner's old
+ * message read as new, and in a replay an old sale was recorded again.
+ */
+export function withoutOldSlips(messages: ModelMessage[]): ModelMessage[] {
+  let latest = messages.length - 1;
+  while (latest >= 0 && messages[latest]!.role !== "user") latest--;
+  if (latest <= 0) return messages;
+  const exchanges: ModelMessage[][] = [];
+  for (const message of messages.slice(0, latest)) {
+    if (message.role === "user" || exchanges.length === 0) exchanges.push([]);
+    exchanges.at(-1)!.push(message);
+  }
+  const replyIn = (exchange: ModelMessage[]) => exchange.filter((m) => m.role === "assistant").map(textIn).join(" ");
+  const kept = exchanges
+    .filter((exchange) => !SAYS_NO_TOOL.test(replyIn(exchange)))
+    .slice(-EXCHANGES_READ)
+    .filter((exchange, i, all) => {
+      const reply = replyIn(exchange);
+      const asked = exchange[0]!.role === "user" ? textIn(exchange[0]!) : "";
+      return i >= all.length - 2 || !NOT_HINDI.test(reply) || !(HINDI_REPLY.test(reply) || plainlyHindi(asked));
+    })
+    .flat()
+    .flatMap((message): ModelMessage[] => {
+      if (message.role !== "assistant" || typeof message.content === "string") return [message];
+      const content = message.content.filter((part) => part.type !== "reasoning" && !(part.type === "text" && !part.text.trim()));
+      return content.length ? [{ ...message, content }] : [];
+    });
+  return [...kept, ...messages.slice(latest)];
+}
+
 const OLD_RESULT = "Earlier result, no longer current. Call the tool again for today's figures.";
+// "Call the tool again" is wrong for something that was done. In a replay of 23 Dec 2026, "nahi, baad
+// mein" to paying for an order placed the same order again.
+const OLD_ACTION = "Settled in an earlier message. Never do it again unless the owner's latest message asks for it.";
+const ACTIONS = /^(?:place|pay|record|update|add|correct|set|tag|send|remember|forget)/;
 
 /**
  * Blanks tool results from before the owner's latest message. Balances and stock change between
@@ -89,7 +142,7 @@ export function forgetOldToolResults(messages: ModelMessage[]): ModelMessage[] {
     return {
       ...message,
       content: message.content.map((part) =>
-        part.type === "tool-result" && !isOpenQuestion(part.output) ? { ...part, output: { type: "text" as const, value: OLD_RESULT } } : part,
+        part.type === "tool-result" && !isOpenQuestion(part.output) ? { ...part, output: { type: "text" as const, value: ACTIONS.test(part.toolName) ? OLD_ACTION : OLD_RESULT } } : part,
       ),
     };
   });

@@ -1,6 +1,7 @@
 import type { LanguageModelV4 } from "@ai-sdk/provider";
 import type { Language } from "@munshi/db";
 import { isStepCount, type ModelMessage, ToolLoopAgent, type InferAgentUIMessage, wrapLanguageModel } from "ai";
+import { agreedPayment, makesCall, onlyToReport } from "./agreed-payment";
 import { type Channel, type Desk, deskInstructions, deskTools, handedOffTo, handOffTool, justHandedOff, type Route, routeMessage } from "./desks";
 import type { ChartRunner } from "./charts";
 import type { KnowledgeBase } from "./knowledge";
@@ -10,7 +11,7 @@ import type { SupplierAgent } from "./supplier";
 import { findMentions, type Mention, mentionsHint, mentionsNote } from "./mentions";
 import { completedActions, heldBack, reportsEntry } from "./receipts";
 import { passToRightDesk } from "./redirect";
-import { forgetOldToolResults } from "./threads";
+import { forgetOldToolResults, withoutOldSlips } from "./threads";
 import { createKhataTools, paymentLinkApproval } from "./tools";
 import type { DetectedLanguage } from "./voice";
 
@@ -220,7 +221,15 @@ export function createKhataAgent({ model: baseModel, store, shopName, language, 
     experimental_toolApprovalSecret: approvalSecret,
     stopWhen: isStepCount(8),
     telemetry: { functionId: "munshi-agent" }, // names the agent's spans in Langfuse when tracing is on
-    prepareStep: async ({ stepNumber, messages }) => {
+    prepareStep: async ({ stepNumber, messages: sent }) => {
+      // Later steps start from these, so cleaning the chat once is enough.
+      const messages = stepNumber === 0 ? withoutOldSlips(sent) : sent;
+      // A yes to paying a supplier needs no model, only the owner's button.
+      const agreed = stepNumber === 0 ? await agreedPayment(store, messages).catch(() => null) : null;
+      if (agreed) {
+        onRoute?.({ desk: "stock", by: "agreed", ms: 0, tokens: 0 });
+        return { messages, model: makesCall(baseModel, "paySupplier", agreed), activeTools: ["paySupplier" as const] };
+      }
       // The model follows the recent chat over rules at the top of the prompt, so the reply
       // language and the freshness rule are the last thing it reads. The freshness rule stops once
       // this turn has a tool result: shown on every step, the model kept re-calling tools until the
@@ -245,7 +254,7 @@ export function createKhataAgent({ model: baseModel, store, shopName, language, 
         // Without the old figures to copy, the model has to look them up again.
         ...(stepNumber === 0 ? { messages: forgetOldToolResults(messages) } : {}),
         instructions: deskInstructions(desk, shopName, language, channel),
-        activeTools: forceQr ? ["showPaymentQr" as const] : deskTools(desk, !handedOff),
+        activeTools: onlyToReport(messages) ? [] : forceQr ? ["showPaymentQr" as const] : deskTools(desk, !handedOff),
         ...(mustAct ? { toolChoice: "required" as const } : {}),
       };
     },

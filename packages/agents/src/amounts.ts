@@ -33,11 +33,10 @@ const YES = /^(?:haa?n?|haa+|ha+n?|yes|yeah|ok|okay|ji|sure|pay|howdu|haudu|sari
 const NO = /(?<![\p{L}\p{M}])(?:no|not|nahi+n?|nah|mat|beda|venda|vendam|नहीं|मत|ಬೇಡ|வேண்டாம்|না)(?![\p{L}\p{M}])/iu;
 
 /**
- * The amount the owner has just said yes to: Munshi's last message asked about it, and their answer
- * is a short yes. Live, "Ab Sharma Traders ko ₹17,472 pay karein?" got "haan" while older orders were
- * unpaid too, so the whole due was a different amount from the one they agreed to.
+ * The question of Munshi's that the owner has just said yes to, and the amount in it: Munshi's last
+ * message asked it, and their answer is a short yes. Null when the answer is anything else.
  */
-export function agreedAmount(messages: ModelMessage[]): number | null {
+export function yesToQuestion(messages: ModelMessage[]): { question: string; amount: number | null } | null {
   const answer = lastOwnerText(messages).trim();
   if (answer.split(/\s+/).length > 4 || !YES.test(answer) || NO.test(answer)) return null;
   let owner = messages.length - 1;
@@ -54,10 +53,17 @@ export function agreedAmount(messages: ModelMessage[]): number | null {
   const question = text.slice(0, end).split(/[!?।\n]|\.(?=\s+\p{Lu})/u).at(-1) ?? "";
   for (const pattern of NEXT_TO_CURRENCY) {
     const match = pattern.exec(question);
-    if (match?.[1]) return toRupees(match[1]);
+    if (match?.[1]) return { question, amount: toRupees(match[1]) };
   }
-  return null;
+  return { question, amount: null };
 }
+
+/**
+ * The amount the owner has just said yes to. Live, "Ab Sharma Traders ko ₹17,472 pay karein?" got
+ * "haan" while older orders were unpaid too, so the whole due was a different amount from the one
+ * they agreed to.
+ */
+export const agreedAmount = (messages: ModelMessage[]): number | null => yesToQuestion(messages)?.amount ?? null;
 
 function plainText(message: ModelMessage): string {
   if (typeof message.content === "string") return message.content.trim();

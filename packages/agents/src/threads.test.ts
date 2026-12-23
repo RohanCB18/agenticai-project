@@ -1,6 +1,6 @@
 import type { ModelMessage } from "ai";
 import { describe, expect, it } from "vitest";
-import { approvalResponse, closePendingApprovals, forgetOldToolResults, ownerWasAskedAboutRepeat, pendingApprovals, toolOutputs, trimThread } from "./threads";
+import { approvalResponse, closePendingApprovals, forgetOldToolResults, ownerWasAskedAboutRepeat, pendingApprovals, toolOutputs, trimThread, withoutOldSlips } from "./threads";
 
 const asked: ModelMessage[] = [
   { role: "user", content: "Ramesh ko link bhejo" },
@@ -95,6 +95,51 @@ describe("threads", () => {
     expect(ownerWasAskedAboutRepeat(thread, "Fatima", "₹300")).toBe(false);
     // Asked, but the owner hasn't answered yet.
     expect(ownerWasAskedAboutRepeat(thread.slice(0, 3), "Fatima", "₹200")).toBe(false);
+  });
+
+  it("says an old order is settled, not to be called again", () => {
+    const result = (toolName: string): ModelMessage => ({ role: "tool", content: [{ type: "tool-result", toolCallId: "o", toolName, output: { type: "json", value: { status: "ordered" } } }] });
+    const seen = forgetOldToolResults([{ role: "user", content: "haan" }, result("placeSupplierOrder"), result("getStock"), { role: "user", content: "nahi, baad mein" }]);
+    expect(JSON.stringify(seen[1])).toContain("Never do it again");
+    expect(JSON.stringify(seen[2])).toContain("Call the tool again");
+  });
+
+  it("doesn't show the model its old slips to copy", () => {
+    const quote: ModelMessage[] = [
+      { role: "assistant", content: [{ type: "reasoning", text: "thinking" }, { type: "text", text: "\n" }, { type: "tool-call", toolCallId: "q", toolName: "askSupplierQuote", input: {} }] },
+      { role: "tool", content: [{ type: "tool-result", toolCallId: "q", toolName: "askSupplierQuote", output: { type: "json", value: { status: "quoted" } } }] },
+    ];
+    const thread: ModelMessage[] = [
+      { role: "user", content: "Colgate 20 piece mangwao" },
+      { role: "assistant", content: "Colgate 20 piece ₹1,780 quote diyeche. Order karun?" }, // Bengali in a Hindi reply
+      { role: "user", content: "ರಮೇಶ್ ಎಷ್ಟು ಬಾಕಿ?" },
+      { role: "assistant", content: "ರಮೇಶ್ 450 ಬಾಕಿ ಇದೆ." },
+      { role: "user", content: "Order madi" },
+      { role: "assistant", content: "Order aagide, indu barutte." }, // Kannada answered in Kannada
+      { role: "user", content: "50 kg chawal mangwao" },
+      ...quote,
+      { role: "assistant", content: "Rice 50 kg ₹2,500. Order karun?" },
+      { role: "user", content: "haan" },
+      { role: "assistant", content: "Order aagide. Iga ₹2,500 pay karun?" },
+      { role: "user", content: "haan" },
+      { role: "assistant", content: "Payment karne ke liye yahan tool nahi hai." },
+      { role: "user", content: "haan" },
+    ];
+    expect(withoutOldSlips(thread)).toEqual([
+      ...thread.slice(2, 7),
+      { role: "assistant", content: [{ type: "tool-call", toolCallId: "q", toolName: "askSupplierQuote", input: {} }] },
+      ...thread.slice(8, 12), // the question being answered stays, whatever its language
+      thread.at(-1),
+    ]);
+    expect(withoutOldSlips(thread.slice(-1))).toEqual(thread.slice(-1));
+  });
+
+  it("shows the model only the recent exchanges, and all of this turn", () => {
+    const old: ModelMessage[] = Array.from({ length: 20 }, (_, i) => [{ role: "user" as const, content: `q${i}` }, { role: "assistant" as const, content: `a${i}` }]).flat();
+    const turn: ModelMessage[] = [{ role: "user", content: "now" }, { role: "assistant", content: [{ type: "reasoning", text: "kept" }, { type: "tool-call", toolCallId: "t", toolName: "getStock", input: {} }] }];
+    const seen = withoutOldSlips([...old, ...turn]);
+    expect(seen[0]).toEqual({ role: "user", content: "q14" });
+    expect(seen.slice(-2)).toEqual(turn);
   });
 
   it("trims long threads at an owner message", () => {
