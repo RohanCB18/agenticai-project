@@ -1,5 +1,5 @@
 import "server-only";
-import { type Channel, createKhataAgent, detectLanguage, resolveModel, type Route } from "@munshi/agents";
+import { type Channel, createKhataAgent, detectLanguage, type Route } from "@munshi/agents";
 import type { Language } from "@munshi/db";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createSupabaseKhataStore } from "@/lib/khata-store";
@@ -8,6 +8,7 @@ import { browserConfigured } from "@/lib/browser";
 import { configuredChartRunner } from "@/lib/charts";
 import { gstPortalLookup } from "@/workflows/gst-portal";
 import { configuredKnowledge } from "@/lib/knowledge";
+import { configuredModel } from "@/lib/model";
 import { configuredSupplier } from "@/lib/supplier";
 import { recallNote } from "@/lib/memory";
 
@@ -37,14 +38,7 @@ export function buildKhataAgent(opts: {
   if (!approvalSecret) throw new ApprovalSecretMissingError();
 
   const sarvamApiKey = process.env.SARVAM_API_KEY;
-  const model = resolveModel(
-    {
-      sarvamApiKey,
-      anthropicApiKey: process.env.ANTHROPIC_API_KEY,
-      fallbackModel: process.env.MUNSHI_FALLBACK_MODEL,
-    },
-    (error) => console.warn("[munshi] Sarvam failed, falling back to Claude:", error instanceof Error ? error.message : error),
-  );
+  const model = configuredModel();
 
   return createKhataAgent({
     model,

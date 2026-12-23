@@ -147,8 +147,9 @@ Each feature has: **Try**, what you do. **Expect**, what should happen. **Explai
 
 **D1. Proactive restock ask**
 - Try: buy enough on the online store (or counter) to push an item below its alert level.
-- Expect: on Telegram: what's low, the wholesaler's quote (filled up to its ₹1,000 minimum with what runs
-  low next), delivery slot, Haan / Nahi.
+- Expect: within about a minute, on Telegram: what's low, "🧠 I looked into it", what the restock agent would
+  order with a reason for each item, the total, delivery slot, Haan / Nahi. If the item is already on its way
+  or doesn't sell: "I'd wait for now", with the reason. The dashboard's "What Munshi did" shows what it checked.
 - Explain it as: A2A (Agent2Agent protocol): Munshi (TypeScript) asks Sharma Traders' agent (Python,
   LangGraph) for a quote; the quote is a signed JWT so no one can change prices.
 

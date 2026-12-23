@@ -33,7 +33,7 @@ export async function GET(request: Request) {
   const shops = [...new Set((links ?? []).map((l) => l.merchant_id as string))];
   const restock = await Promise.all(shops.map((merchantId) => alertLowStock(admin, merchantId)));
   const restockAsked = restock.filter((r) => r !== "none").length;
-  console.info(`[munshi] restock cron ${key}: ${restockAsked} of ${shops.length} shops asked`);
+  console.info(`[munshi] restock cron ${key}: ${restockAsked} of ${shops.length} shops have something low`);
   return Response.json({ key, started, alreadyRan, failed: failed.length, restockAsked });
 }
 

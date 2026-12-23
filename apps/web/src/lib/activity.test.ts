@@ -23,6 +23,12 @@ describe("describeActivity", () => {
     expect(a.meta).toBe("1 line couldn't be matched to your stock");
   });
 
+  it("shows what the restock agent checked, decided and why", () => {
+    const order = describeActivity(row("restock_advice", { decision: "order", totalPaise: 260000, order: ["Rice: Sells 4 kg a day."], left: ["Poha: 20 kg is already on its way."], looked: ["sales", "your notes", "quote"] }, "restock"));
+    expect(order).toMatchObject({ title: "worked out a restock of ₹2,600", meta: "Checked sales, your notes", detail: "Rice: Sells 4 kg a day. · Poha: 20 kg is already on its way." });
+    expect(describeActivity(row("restock_advice", { decision: "wait", left: ["Tea: It isn't selling."] }, "restock")).title).toBe("looked into low stock and chose to wait");
+  });
+
   it("still reads sensibly for an action it doesn't know", () => {
     expect(describeActivity(row("something_new", {}, "owner"))).toMatchObject({ actor: "You", title: "something new" });
   });

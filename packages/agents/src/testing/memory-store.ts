@@ -157,6 +157,9 @@ export class MemoryStore implements KhataStore {
     return product;
   }
 
+  /** Set by tests that need sales: how much of each product (by id) sold since a time. */
+  soldSince?: KhataStore["soldSince"];
+
   supplierOrders: (SupplierOrder & { quoteId: string })[] = [];
 
   async saveSupplierOrder(order: SupplierOrder & { quoteId: string }) {
