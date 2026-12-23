@@ -28,6 +28,10 @@ const PRICES: Record<string, [price: number, pack: number]> = {
   "Red Label Tea": [13000, 12],
   "Lifebuoy Soap": [3000, 12],
   "Tata Salt": [2200, 10],
+  Rava: [4400, 10],
+  "Amul Ghee": [62000, 12],
+  "Brown Bread": [5000, 1],
+  "Surf Excel": [12000, 10],
 };
 
 export class ScenarioWholesaler implements SupplierAgent {
@@ -138,5 +142,16 @@ export const SCENARIOS: Scenario[] = [
     name: "not wanted and sold out: Lifebuoy at zero, rice low",
     store: shop([["Lifebuoy Soap", "piece", 0, 10, 7], ["Rice", "kg", 9, 10, 28], ...PLENTY], { notes: ["Don't order Lifebuoy soap any more, I am switching to Dettol."] }),
     wrong: (o) => (o["Lifebuoy Soap"] ? "ordered what the owner doesn't want" : some(o, "Rice") < 20 ? "too little rice" : null),
+  },
+  // These two are the owner's real stock on 23 Dec 2026, where the agent first went wrong.
+  {
+    name: "under the minimum, next to dear and unsold goods: 20 kg rava is only ₹880",
+    store: shop([["Rava", "kg", 3, 10, 9, 9], ["Amul Ghee", "ltr", 6, 5, 1, 1], ["Brown Bread", "packet", 12, 10, 0, 0], ["Surf Excel", "kg", 12, 10, 0, 0], ...PLENTY]),
+    wrong: (o) => (some(o, "Rava") < 10 ? "too little rava" : o["Amul Ghee"] ? "₹7,440 of ghee to reach a ₹1,000 minimum" : o["Brown Bread"] || o["Surf Excel"] ? "added goods that don't sell" : null),
+  },
+  {
+    name: "low, but three weeks of it left: Surf Excel",
+    store: shop([["Surf Excel", "kg", 9, 10, 3, 3], ["Rava", "kg", 11, 10, 1, 1], ...PLENTY]),
+    wrong: nothing,
   },
 ];

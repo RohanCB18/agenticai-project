@@ -26,15 +26,17 @@ const LOOKS = { productFacts: 1, ordersOnTheWay: 1, ownerNotes: 1, runningLowNex
 type Look = keyof typeof LOOKS;
 /** What it has to have looked at, in whatever order it likes, before it can ask for prices or decide. */
 const LOOK_FIRST: Look[] = ["productFacts", "ordersOnTheWay", "ownerNotes"];
-/** Leaving out something that sells and would run out sooner than this isn't accepted. */
-const MIN_DAYS_LEFT = 7;
 /** How many days of sales an order is meant to cover, on top of the alert level. */
 const COVER_DAYS = 7;
 /** An order older than this that never came isn't counted as on its way. */
 const ORDER_COMING_MS = 7 * 86_400_000;
 /** The most stock an order may leave on the shelf: this many days of sales, or six times the alert level. */
 const MAX_DAYS_OF_STOCK = 30;
-/** Something not low, with stock for longer than this, is only ordered to reach the wholesaler's minimum. */
+/**
+ * Something that ran low and lasts no longer than this can't be left out. With stock for longer, low or
+ * not, it is only ordered to reach the wholesaler's minimum. One line for both, so that the same shelf
+ * gets the same answer each time.
+ */
 const PLENTY_DAYS = 14;
 
 export type Advised = { product: Product; why: string };
@@ -155,6 +157,7 @@ How to decide:
 - The owner's word comes first. Goods they said they don't want any more: ownerSaidNo true and quantity 0, even when sold out.
 - Already on its way: quantity 0.
 - Hasn't sold for a month: quantity 0.
+- More than ${PLENTY_DAYS} days of stock left, and the owner's notes ask for no more: quantity 0. You look at it again tomorrow.
 - Otherwise order it: usualOrder, plus what the owner's notes say is needed on top. A regular who takes 20 kg every week means extraNeeded 20.
 - A quantity over 0 means the shop gets it; 0 means it doesn't. Check that each quantity agrees with its reason.
 
@@ -175,6 +178,9 @@ export async function runRestockAgent(options: RestockAgentOptions): Promise<Res
   const quoted = new Map<string, number[]>();
   /** What the owner said, as the agent saw it. */
   const ownerSaid: string[] = [];
+  /** The owner's notes, one a line, and the products whose notes it was already asked to look at again. */
+  let notesRead: string[] = [];
+  const asksAboutNotes = new Set<string>();
   /** What the wholesaler said it doesn't have. */
   const unavailable = new Set<string>();
   let wholesalerDown = false;
@@ -199,14 +205,64 @@ export async function runRestockAgent(options: RestockAgentOptions): Promise<Res
     const days = facts.daysLeft(p);
     const some = `Its quantity can't be 0: make it ${Math.max(1, facts.weeksOrder(p))} ${p.unit} or more.`;
     if (p.stockQty <= 0) return `${p.name} is out of stock and none is on its way. ${some}`;
-    if (days !== null && days < MIN_DAYS_LEFT) return `${p.name} runs out in about ${tidy(days)} days and not enough is on its way. ${some}`;
-    return null;
+    if (days === null || days > PLENTY_DAYS) return null;
+    const refused = findMentions(ownerSaid.join("\n"), [], [p]).length ? " Only if the owner's notes say they don't want it any more: set ownerSaidNo to true instead." : "";
+    return `${p.name} runs out in about ${tidy(days)} days and not enough is on its way. ${some}${refused}`;
+  };
+
+  /**
+   * A quantity the owner's notes give for a product, when the plan says nothing extra is needed. Asked
+   * once: with "Fatima takes 30 kg rice every Saturday" in front of it, Sarvam still chose to wait.
+   */
+  const overlookedNote = (p: Product): string | null => {
+    const note = notesRead.find((line) => /\d/.test(line) && findMentions(line, [], [p]).length > 0);
+    if (!note || asksAboutNotes.has(p.id)) return null;
+    asksAboutNotes.add(p.id);
+    return `The owner's notes say: "${note.replace(/^- /, "").slice(0, 200)}". If the shop needs more ${p.name} for that, put how much in extraNeeded. If not, leave extraNeeded at 0.`;
   };
 
   /** Not low, but near enough that adding it to an order makes sense. */
   const soonLow = (p: Product) => {
     const days = facts.daysLeft(p);
     return lowProducts([p]).length > 0 || p.stockQty < 2 * (p.reorderLevel ?? 0) || (days !== null && days < 7);
+  };
+
+  /**
+   * Lasts for weeks as it is. Live stock, 23 Dec 2026: with rava low, 12 litres of ghee (₹7,440, 42 days
+   * left) were added to reach a ₹1,000 minimum, and Surf Excel with 21 days left was ordered or not by turns.
+   */
+  const canWait = (p: Product) => {
+    if (p.stockQty <= 0) return false;
+    const days = facts.daysLeft(p);
+    return days === null ? !isLow.has(p.id) : days > PLENTY_DAYS;
+  };
+
+  /** What else would bring an order to the wholesaler's minimum, with quantities, the most sensible first. */
+  const waysToMinimum = async (quote: SupplierQuote, wanted: Wanted[]): Promise<string[]> => {
+    const missing = (paiseOf(quote.minimumOrder) ?? 0) - quote.totalPaise;
+    const next = nextToRunLow(facts.products, new Set([...isLow, ...wanted.map((w) => w.product.id)]))
+      .filter((p) => !covered(facts, p) && !unavailable.has(p.id) && (facts.daysLeft(p) ?? Infinity) <= MAX_DAYS_OF_STOCK)
+      .slice(0, 4);
+    // One of each, which comes back as one whole pack: a pack dearer than the minimum itself isn't offered.
+    const packs = next.length ? await supplier.quote(next.map((p) => askFor(p, 1)), shopName).catch(() => null) : null;
+    const way = (p: Product, line: SupplierQuote["lines"][number] | undefined, have: number) => {
+      const paise = line ? lineAmount(line) : 0;
+      if (!line || paise <= 0) return [];
+      const quantity = Math.max(line.quantity, have + Math.ceil(missing / (paise / line.quantity)));
+      const lasts = facts.perDay(p) > 0 ? (Math.max(0, p.stockQty) + quantity) / facts.perDay(p) : null;
+      return quantity <= mostToOrder(p, facts.perDay(p)) ? [{ p, quantity, lasts }] : [];
+    };
+    const more = wanted.flatMap(({ product: p }) => {
+      const line = lineFor(quote, p);
+      return way(p, line, line?.quantity ?? 0).map((w) => ({ ...w, text: `make ${p.name} ${w.quantity} ${p.unit}${w.lasts === null ? "" : `, which lasts about ${tidy(w.lasts)} days`}` }));
+    });
+    const others = next.flatMap((p) => {
+      const line = packs ? lineFor(packs, p) : undefined;
+      if (line && lineAmount(line) > (paiseOf(quote.minimumOrder) ?? 0)) return [];
+      return way(p, line, 0).map((w) => ({ ...w, text: `add ${p.name} ${w.quantity} ${p.unit} (not low yet, but next: about ${tidy(facts.daysLeft(p)!)} days left)` }));
+    });
+    const good = [...more.filter((w) => w.lasts === null || w.lasts <= MAX_DAYS_OF_STOCK), ...others];
+    return (good.length ? good : more).slice(0, 3).map((w) => w.text);
   };
 
   /** What can be ordered of what it asked for, and what was left out or cut down, in words. */
@@ -217,6 +273,7 @@ export async function runRestockAgent(options: RestockAgentOptions): Promise<Res
       const most = mostToOrder(p, facts.perDay(p));
       if (covered(facts, p)) changed.push(`${p.name} left out: ${amount(facts.onTheWay.get(p.id)!, p.unit)} is already on its way.`);
       else if (!isLow.has(p.id) && !soonLow(p)) changed.push(`${p.name} left out: it isn't running low.`);
+      else if (!isLow.has(p.id) && p.stockQty > 0 && facts.perDay(p) === 0) changed.push(`${p.name} left out: it isn't selling.`);
       else {
         if (quantity > most) changed.push(`${p.name} cut to ${amount(most, p.unit)}: ${quantity} is far more than this shop sells.`);
         wanted.push({ product: p, quantity: Math.min(quantity, most) });
@@ -275,6 +332,7 @@ export async function runRestockAgent(options: RestockAgentOptions): Promise<Res
       execute: async ({ about }) => {
         trail.push("your notes");
         const [notes, answers] = await Promise.all([recall ? recall(about) : everyFact(store), pastAnswers?.() ?? []]);
+        notesRead = (notes ?? "").split("\n").filter(Boolean);
         ownerSaid.push(notes ?? "", ...answers.filter((a) => a.endsWith("said no")));
         return show({ notes: notes?.slice(0, 2500) || "The owner has said nothing about this.", ...(answers.length ? { earlierRestockQuestions: answers.slice(0, 6) } : {}) });
       },
@@ -284,7 +342,7 @@ export async function runRestockAgent(options: RestockAgentOptions): Promise<Res
       inputSchema: z.object({}),
       execute: async () => {
         trail.push("what runs low next");
-        const next = nextToRunLow(facts.products, isLow).filter((p) => !covered(facts, p)).slice(0, 6);
+        const next = nextToRunLow(facts.products, isLow).filter((p) => !covered(facts, p) && facts.perDay(p) > 0).slice(0, 6);
         return next.length ? next.map(facts.view) : { note: "Nothing else is close to running low." };
       },
     }),
@@ -316,12 +374,13 @@ export async function runRestockAgent(options: RestockAgentOptions): Promise<Res
           quoted.set(p.id, numbersIn(JSON.stringify(line)));
           return [line];
         });
+        const ways = quote.meetsMinimum ? [] : await waysToMinimum(quote, wanted);
         return {
           lines,
           unavailable: quote.unavailable,
           ...(changed.length ? { changed } : {}),
           ...show({ total: quote.total, minimumOrder: quote.minimumOrder, delivery: quote.deliverySlot }),
-          ...(quote.meetsMinimum ? {} : { underMinimum: `Too small to order: add something from runningLowNext when you decide.` }),
+          ...(quote.meetsMinimum ? {} : { underMinimum: `Too small to order as it is. ${ways.length ? `When you decide, do one of these: ${ways.join("; or ")}.` : "Order more of it."}` }),
         };
       },
     }),
@@ -362,17 +421,22 @@ export async function runRestockAgent(options: RestockAgentOptions): Promise<Res
         const why = new Map<string, string>();
         const asked: Wanted[] = [];
         const notWanted = new Set<string>();
+        /** What the owner's notes ask for more of. */
+        const extra = new Set<string>();
         for (const item of items) {
           const p = find(item.product);
           if (!p) problems.push(`The shop has no product called "${item.product}".`);
           else if (!why.has(p.id)) {
             why.set(p.id, item.why.replace(/\s+/g, " ").trim());
             if (item.ownerSaidNo) notWanted.add(p.id);
+            if (item.extraNeeded > 0) extra.add(p.id);
             // It adds up badly ("plus Fatima's 30 kg", then orders 25), so the sum is done here.
             if (item.quantity > 0 || item.extraNeeded > 0) asked.push({ product: p, quantity: Math.max(item.quantity, facts.weeksOrder(p) + item.extraNeeded) });
           }
         }
         let { wanted } = allowed(asked);
+        const spare = (p: Product) => canWait(p) && !extra.has(p.id);
+        if (wanted.every((w) => spare(w.product))) wanted = [];
         const ordering = (p: Product) => wanted.some((w) => w.product.id === p.id);
         for (const p of low) {
           if (!why.has(p.id)) problems.push(`You left out ${p.name}: give a quantity (0 to not order it) and why.`);
@@ -380,10 +444,17 @@ export async function runRestockAgent(options: RestockAgentOptions): Promise<Res
             const problem = cantLeaveOut(p, notWanted.has(p.id));
             if (problem) problems.push(problem);
           }
+          const overlooked = why.has(p.id) && !extra.has(p.id) && !notWanted.has(p.id) && !covered(facts, p) ? overlookedNote(p) : null;
+          if (overlooked) problems.push(overlooked);
         }
         // Its wording is never a reason to send a plan back: live, a right plan went back over a
         // sentence and came back wrong. What the records don't say is cut, or put in their words.
         const reasonFor = (p: Product) => {
+          const ordered = ordering(p);
+          if (ordered && spare(p) && quote) return `${fromRecords(facts, p)} Added to reach the wholesaler's ${quote.minimumOrder} minimum.`;
+          // Why it waits is said by the records unless the owner decided it: "only 9 kg is left, so it
+          // ran low" was once its reason not to order.
+          if (!ordered && !notWanted.has(p.id)) return fromRecords(facts, p);
           const own = trimmed(why.get(p.id) ?? "", (reason) => isTrue(facts, p, reason, [...general, ...(quoted.get(p.id) ?? [])]));
           return own && (!covered(facts, p) || saysComing(own)) ? own : fromRecords(facts, p);
         };
@@ -391,18 +462,18 @@ export async function runRestockAgent(options: RestockAgentOptions): Promise<Res
         let quote: SupplierQuote | null = null;
         if (problems.length === 0 && wanted.length > 0) {
           quote = await priceOf(wanted);
-          const spare = notNeeded(facts, isLow, quote, wanted);
-          if (spare) {
-            wanted = wanted.filter((w) => w.product.id !== spare.id);
+          const kept = withoutSpares(quote, wanted, spare);
+          if (kept.length < wanted.length) {
+            wanted = kept;
             quote = await priceOf(wanted);
           }
           const got = wanted.filter((w) => lineFor(quote!, w.product));
           if (!quote.quoteId || got.length === 0) problems.push("The wholesaler has none of this. Set those to 0 and say the wholesaler doesn't have it.");
           else if (!quote.meetsMinimum) {
-            const more = nextToRunLow(facts.products, new Set([...isLow, ...wanted.map((w) => w.product.id)])).filter((p) => !covered(facts, p) && !unavailable.has(p.id)).slice(0, 3);
+            const ways = await waysToMinimum(quote, got);
             problems.push(
               `This comes to ${quote.total}, under the wholesaler's minimum of ${quote.minimumOrder}, so it can't be ordered. ` +
-                (more.length ? `Add one or more of these, with a quantity and why: ${more.map((p) => `${p.name} (not low yet, but next: ${amount(p.stockQty, p.unit)} left, alert level ${amount(p.reorderLevel ?? 0, p.unit)})`).join(", ")}.` : "Order more of it."),
+                (ways.length ? `Do one of these, and keep the rest: ${ways.join("; or ")}.` : "Order more of it."),
             );
           }
           wanted = got;
@@ -452,6 +523,7 @@ export async function runRestockAgent(options: RestockAgentOptions): Promise<Res
     trail.length = 0;
     review = [];
     quotesAsked = 0;
+    asksAboutNotes.clear();
     try {
       rounds += (await ask()).steps.length;
     } catch (error) {
@@ -499,21 +571,26 @@ type Wanted = { product: Product; quantity: number };
 /** A quote made in this run, and what it was asked for. */
 type Quoted = { quote: SupplierQuote; asked: string };
 const lineFor = (quote: SupplierQuote, p: Product) => quote.lines.find((l) => sameName(l.requested ?? l.item, p.name));
+const lineAmount = (line: SupplierQuote["lines"][number]) => line.amountPaise ?? paiseOf(line.amount) ?? 0;
 
-/** Something in the quote that isn't low, has plenty left, and isn't needed to reach the minimum order. */
-function notNeeded(facts: ShopFacts, isLow: Set<string>, quote: SupplierQuote, wanted: Wanted[]): Product | null {
-  if (!quote.meetsMinimum) return null;
+/**
+ * The order without what can wait, the dearest left out first, unless it is what brings the order to
+ * the wholesaler's minimum. Something dearer than the minimum itself is never added just to reach it.
+ */
+function withoutSpares(quote: SupplierQuote, wanted: Wanted[], spare: (p: Product) => boolean): Wanted[] {
   const minimum = paiseOf(quote.minimumOrder) ?? 0;
-  const lasts = (p: Product) => facts.daysLeft(p) ?? Infinity;
-  const spare = wanted
-    .map((w) => w.product)
-    .filter((p) => !isLow.has(p.id) && lasts(p) > PLENTY_DAYS)
-    .sort((a, b) => (lasts(b) > lasts(a) ? 1 : -1))
-    .find((p) => {
-      const line = lineFor(quote, p);
-      return line && quote.totalPaise - (line.amountPaise ?? paiseOf(line.amount) ?? 0) >= minimum;
-    });
-  return spare ?? null;
+  const cost = ({ product }: Wanted) => {
+    const line = lineFor(quote, product);
+    return line ? lineAmount(line) : 0;
+  };
+  let kept = wanted;
+  let total = wanted.reduce((sum, w) => sum + cost(w), 0);
+  for (const w of wanted.filter((w) => spare(w.product)).sort((a, b) => cost(b) - cost(a))) {
+    if (total - cost(w) < minimum && cost(w) <= minimum) continue;
+    kept = kept.filter((k) => k !== w);
+    total -= cost(w);
+  }
+  return kept;
 }
 
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -523,6 +600,8 @@ function isTrue(facts: ShopFacts, p: Product, reason: string, shown: number[]): 
   if (reason.length < 8 || reason.length > 140 || /https?:|www\.|usualOrder/i.test(reason)) return false;
   if (/\border(?:ing)?\b[^.,;]*\d/i.test(reason)) return false; // the quantity is next to it, in whole packs
   if (saysComing(reason) && !facts.onTheWay.has(p.id)) return false;
+  // "3 days are left, so it will run out before Thursday's delivery", said on a Wednesday.
+  if (/\b(?:before|until|till|by the time)\b[^.]*\bdeliver/i.test(reason)) return false;
   // Not usualOrder: what is ordered can be another quantity, and the two would disagree.
   const { product: _name, usualOrder: _usual, ...numbers } = facts.view(p);
   return unsupportedNumbers(reason, [...shown, ...numbersIn(JSON.stringify(numbers))]).length === 0;

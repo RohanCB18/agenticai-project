@@ -96,19 +96,57 @@ describe("the restock agent", () => {
 
   it("can't order under the wholesaler's minimum, and is told what could be added", async () => {
     const maggi = ["Maggi Noodles", 22, "Sells 3 packets a day, so 3 days are left."] as [string, number, string];
-    const { advice, seen } = await run(shop("under the minimum"), [look("Maggi"), decide(maggi), decide(maggi, ["Poha", 10, "Next to run low, with 12 days left."])]);
+    const { advice, seen } = await run(shop("under the minimum: 48"), [look("Maggi"), decide(maggi), decide(maggi, ["Poha", 10, "Next to run low, with 12 days left."])]);
     expect(JSON.stringify(seen[2]!.prompt)).toContain("under the wholesaler's minimum of ₹1,000");
-    expect(JSON.stringify(seen[2]!.prompt)).toContain("Poha (not low yet, but next: 12 kg left, alert level 10 kg)");
+    expect(JSON.stringify(seen[2]!.prompt)).toContain("add Poha 10 kg (not low yet, but next: about 12 days left)");
     expect(advice!.quote).toMatchObject({ total: "₹1,136", meetsMinimum: true });
   });
 
   it("drops an extra the minimum doesn't need, and anything that isn't running low", async () => {
-    const { advice, quoted } = await run(shop("under the minimum"), [
+    const { advice, quoted } = await run(shop("under the minimum: 48"), [
       look("Maggi"),
       decide(["Maggi Noodles", 22, "3 days are left."], ["Poha", 10, "12 days are left."], ["Sugar", 10, "Next to run low."], ["Toor Dal", 50, "Good to have."]),
     ]);
     expect(quoted).toEqual(["Maggi Noodles 22, Poha 10, Sugar 10", "Maggi Noodles 22, Poha 10"]);
     expect(advice!.order.map((o) => o.product.name)).toEqual(["Maggi Noodles", "Poha"]);
+  });
+
+  it("reaches the minimum with more of what sells, not with dear goods that can wait or goods that don't sell", async () => {
+    const rava = (quantity: number) => ["Rava", quantity, "Sells 1.3 kg a day, so 2.3 days are left."] as [string, number, string];
+    const { advice, seen, quoted } = await run(shop("under the minimum, next to dear"), [
+      look("Rava"),
+      decide(rava(16), ["Amul Ghee", 12, "Next to run low."], ["Brown Bread", 12, "Next to run low."]),
+      decide(rava(23)),
+    ]);
+    const told = JSON.stringify(seen[2]!.prompt);
+    expect(told).toContain("Do one of these, and keep the rest: make Rava 23 kg, which lasts about 20 days.");
+    expect(told).not.toContain("add Amul Ghee");
+    expect(quoted).toEqual(["Rava 16, Amul Ghee 12", "Rava 16", "Rava 23"]);
+    expect(advice).toMatchObject({ action: "order", sentBack: 1, quote: { total: "₹1,320" }, order: [{ product: { name: "Rava" } }] });
+  });
+
+  it("leaves out every extra the order doesn't need, not only one", async () => {
+    const { advice } = await run(shop("under the minimum, next to dear"), [
+      look("Rava"),
+      decide(["Rava", 30, "2.3 days are left."], ["Amul Ghee", 12, "Next to run low."], ["Surf Excel", 10, "Next to run low."], ["Brown Bread", 12, "Next to run low."]),
+    ]);
+    expect(advice!.order.map((o) => o.product.name)).toEqual(["Rava"]);
+  });
+
+  it("waits when something low still lasts for weeks, and says so in the records' words", async () => {
+    const { advice, quoted } = await run(shop("low, but three weeks"), [look("Surf Excel"), decide(["Surf Excel", 10, "Below its alert level, so it needs restocking."])]);
+    expect(quoted).toEqual([]);
+    expect(advice).toMatchObject({ action: "wait", sentBack: 0, left: [{ why: "Sells 0.4 kg a day, so about 21 days are left." }] });
+  });
+
+  it("still orders it when the owner's notes ask for more", async () => {
+    const { advice } = await run(shop("low, but three weeks"), [look("Surf Excel"), decide(["Surf Excel", 10, "Sells 0.4 kg a day.", { extraNeeded: 10 }])]);
+    expect(advice).toMatchObject({ action: "order", order: [{ product: { name: "Surf Excel" } }] });
+  });
+
+  it("says when something that could wait was added for the minimum", async () => {
+    const { advice } = await run(shop("under the minimum: 48"), [look("Maggi"), decide(["Maggi Noodles", 22, "3 days are left."], ["Sugar", 12, "Next to run low."])]);
+    expect(advice!.order.map((o) => o.why)).toEqual(["3 days are left.", "Sells 0.4 kg a day, so about 44 days are left. Added to reach the wholesaler's ₹1,000 minimum."]);
   });
 
   it("can't fill the shop with a misread number", async () => {
@@ -122,6 +160,15 @@ describe("the restock agent", () => {
     expect(advice!.order[0]!.why).toBe("Sells 1 kg a day, plus Fatima takes 30 kg every Saturday.");
   });
 
+  it("is asked once about a quantity in the owner's notes that its plan passes over", async () => {
+    const plain = decide(["Rice", 7, "Sells 1 kg a day, so 10 days are left."]);
+    const heeded = await run(shop("a regular"), [look("Rice"), plain, decide(["Rice", 7, "Fatima takes 30 kg every Saturday.", { extraNeeded: 30 }])]);
+    expect(JSON.stringify(heeded.seen[2]!.prompt)).toContain("Fatima takes 30 kg rice every Saturday");
+    expect(heeded.quoted).toEqual(["Rice 37"]);
+    const unmoved = await run(shop("a regular"), [look("Rice"), plain]);
+    expect(unmoved).toMatchObject({ quoted: ["Rice 7"], advice: { sentBack: 1 } });
+  });
+
   it("orders at least what a week needs, however little it asks for", async () => {
     expect((await run(shop("fast seller"), [look("Rice"), decide(["Rice", 1, "Sells 9 kg a day."])])).quoted).toEqual(["Rice 63"]);
   });
@@ -132,6 +179,8 @@ describe("the restock agent", () => {
       decide(["Sugar", 25, "Sells 45 kg a day."], ["Poha", 10, "Sells 1 kg a day, so usualOrder of 3 kg covers a week."]),
     ]);
     expect(advice).toMatchObject({ sentBack: 0, order: [{ why: "Sells 2 kg a day, so about 4 days are left." }, { why: "Sells 1 kg a day." }] });
+    const late = await run(shop("fast seller"), [look("Rice"), decide(["Rice", 63, "Sells 9 kg a day, so it will run out before Thursday's delivery."])]);
+    expect(late.advice!.order[0]!.why).toBe("Sells 9 kg a day.");
   });
 
   it("starts over once when the model answers in words or loses the thread", async () => {

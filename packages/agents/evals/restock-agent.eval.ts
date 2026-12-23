@@ -5,7 +5,7 @@ import { runRestockAgent } from "../src/restock-agent";
 import { NOW, type Ordered, SCENARIOS, ScenarioWholesaler } from "./restock-scenarios";
 
 // The restock agent with real Sarvam, on shops where the sensible order is known. The fixed rule
-// gets 4 of these 10 right (it can't see what is on its way, how fast things sell, or what the
+// gets 4 of these 12 right (it can't see what is on its way, how fast things sell, or what the
 // owner said).
 //   npm run eval -w @munshi/agents -- restock-agent     (needs SARVAM_API_KEY)
 
