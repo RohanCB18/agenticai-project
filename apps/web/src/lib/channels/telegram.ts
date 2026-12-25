@@ -35,16 +35,63 @@ export function verifyTelegramSecret(header: string | null, token: string) {
   return expected.length === actual.length && timingSafeEqual(expected, actual);
 }
 
-async function call<T>(method: string, body: Record<string, unknown> | FormData): Promise<T> {
+/** The waits before a call is made again: three tries in all. */
+const TRY_AGAIN_AFTER_MS = [500, 2_000];
+/**
+ * No new try starts later than this. A connection that can't be made takes about 10 s to give up,
+ * so that gets one more try, and a chat turn (60 s in all) isn't spent waiting for Telegram.
+ */
+const TRY_AGAIN_FOR_MS = 15_000;
+
+/** Errors from before there was a connection: Telegram can't have got the message. */
+const NEVER_SENT = ["UND_ERR_CONNECT_TIMEOUT", "ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN"];
+
+/**
+ * Whether a call that got no answer is made again.
+ * - "always": the default. A dropped connection (ECONNRESET) doesn't say whether Telegram got the
+ *   message, and Telegram has no way to send one at most once. Between a rare notice twice and a
+ *   lost one, Munshi picks twice: live, on 23 Dec 2026, one dropped connection meant the owner never
+ *   heard that a delivery had arrived.
+ * - "if-never-sent": only when Telegram can't have got it, for what mustn't be there twice.
+ * - "never": for what isn't worth waiting for.
+ */
+type TryAgain = "always" | "if-never-sent" | "never";
+
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+async function call<T>(method: string, body: Record<string, unknown> | FormData, tryAgain: TryAgain = "always"): Promise<T> {
   const isForm = body instanceof FormData;
-  const res = await fetch(`https://api.telegram.org/bot${telegramToken()}/${method}`, {
-    method: "POST",
-    headers: isForm ? undefined : { "content-type": "application/json" },
-    body: isForm ? body : JSON.stringify(body),
-  });
-  const data = (await res.json()) as { ok: boolean; result?: T; description?: string };
-  if (!data.ok) throw new Error(`Telegram ${method} failed: ${data.description ?? res.status}`);
-  return data.result as T;
+  const url = `https://api.telegram.org/bot${telegramToken()}/${method}`;
+  const started = Date.now();
+  for (let tries = 1; ; tries++) {
+    const wait = tryAgain === "never" ? undefined : TRY_AGAIN_AFTER_MS[tries - 1];
+    const inTime = (ms: number) => Date.now() - started + ms <= TRY_AGAIN_FOR_MS;
+
+    let res: Response;
+    try {
+      res = await fetch(url, {
+        method: "POST",
+        headers: isForm ? undefined : { "content-type": "application/json" },
+        body: isForm ? body : JSON.stringify(body),
+      });
+    } catch (error) {
+      // fetch throws only when no answer came. The reason is in the cause: the message is always "fetch failed".
+      const code = (error as { cause?: { code?: string } }).cause?.code;
+      const allowed = tryAgain === "always" || (code !== undefined && NEVER_SENT.includes(code));
+      if (wait === undefined || !allowed || !inTime(wait)) throw error;
+      console.warn(`[munshi] Telegram ${method}: try ${tries} got no answer (${code ?? "unknown reason"}), trying again`);
+      await pause(wait);
+      continue;
+    }
+
+    // An answer is final, except "too many messages, wait n seconds": that one wasn't sent.
+    const data = (await res.json()) as { ok: boolean; result?: T; description?: string; parameters?: { retry_after?: number } };
+    if (data.ok) return data.result as T;
+    const retryAfterMs = (data.parameters?.retry_after ?? Infinity) * 1000;
+    if (res.status !== 429 || wait === undefined || !inTime(retryAfterMs)) throw new Error(`Telegram ${method} failed: ${data.description ?? res.status}`);
+    console.warn(`[munshi] Telegram ${method}: asked to wait ${retryAfterMs / 1000} s, then trying again`);
+    await pause(retryAfterMs);
+  }
 }
 
 let cachedUsername: string | undefined;
@@ -121,9 +168,11 @@ export function telegramInbound(update: TelegramUpdate): Inbound | null {
       ...decision,
       acknowledge: async (result) => {
         const label = { approved: "✅ Approved", denied: "❌ Cancelled", stale: "Already handled" }[result];
-        await call("answerCallbackQuery", { callback_query_id: query.id, text: label }).catch(() => {});
-        // Replace the buttons with the outcome, so the same request can't be tapped twice.
-        await call("editMessageText", { chat_id: chatId, message_id: original.message_id, text: `${original.text ?? ""}\n\n${label}` }).catch(() => {});
+        await Promise.all([
+          call("answerCallbackQuery", { callback_query_id: query.id, text: label }, "never").catch(() => {}),
+          // Replace the buttons with the outcome, so the same request can't be tapped twice.
+          call("editMessageText", { chat_id: chatId, message_id: original.message_id, text: `${original.text ?? ""}\n\n${label}` }).catch(() => {}),
+        ]);
       },
     };
   }
@@ -131,6 +180,14 @@ export function telegramInbound(update: TelegramUpdate): Inbound | null {
 }
 
 // --- Replies -----------------------------------------------------------------------------
+
+/**
+ * Approvals that are safe to send twice: bills, restock asks and reminder lists are each claimed
+ * once when answered (in the database, or by the waiting workflow), so a tap on a second copy finds
+ * nothing left to do. An approval the agent asked for in chat isn't: it stays open until the turn it
+ * started is saved, seconds later, and until then a tap on a second copy would pay a supplier twice.
+ */
+const ANSWERED_ONCE = /^(bill|rst|rem)-/;
 
 export const telegramSender: ChannelSender = {
   async sendText(chatId, text, buttons) {
@@ -159,7 +216,7 @@ export const telegramSender: ChannelSender = {
   },
 
   async sendApproval(chatId, prompt, approvalId, labels = { yes: "✅ Haan, bhejo", no: "❌ Nahi" }) {
-    await call("sendMessage", {
+    const message = {
       chat_id: chatId,
       text: prompt,
       reply_markup: {
@@ -170,10 +227,11 @@ export const telegramSender: ChannelSender = {
           ],
         ],
       },
-    });
+    };
+    await call("sendMessage", message, ANSWERED_ONCE.test(approvalId) ? "always" : "if-never-sent");
   },
 
   async showWorking(chatId, kind) {
-    await call("sendChatAction", { chat_id: chatId, action: kind === "voice" ? "record_voice" : "typing" }).catch(() => {});
+    await call("sendChatAction", { chat_id: chatId, action: kind === "voice" ? "record_voice" : "typing" }, "never").catch(() => {});
   },
 };

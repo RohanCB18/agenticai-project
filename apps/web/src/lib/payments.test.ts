@@ -1,7 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cancelLink, getLink, paidOnLinkOrders, terminateOrder } from "./cashfree";
-import { cancelOpenRequests, reconcilePayments, settlePayment } from "./payments";
+import { rememberInThread } from "./channels/history";
+import { cancelOpenRequests, notifyOwner, reconcilePayments, settlePayment } from "./payments";
+
+vi.mock("./channels/history", () => ({ rememberInThread: vi.fn(async () => {}) }));
 
 vi.mock("./cashfree", async (original) => ({
   ...(await original<typeof import("./cashfree")>()),
@@ -126,5 +129,50 @@ describe("settlePayment", () => {
 
     // The same payment reported again adds nothing.
     expect(await settlePayment(db, "payment_qrs", qrs[0] as never, 20000, "paid")).toBe(0);
+  });
+});
+
+describe("notifyOwner", () => {
+  const NOTICE = "🚚 Delivery arrived: order ST-375E7213";
+  const reset = () => new TypeError("fetch failed", { cause: Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" }) });
+  const linked = () => fakeDb({ channel_links: [{ merchant_id: "m1", channel: "telegram", external_user_id: "7" }] });
+  const fetchMock = vi.fn<typeof fetch>();
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    fetchMock.mockReset();
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubEnv("TELEGRAM_BOT_TOKEN", "123:abc");
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  // Live, 23 Dec 2026: the goods went into stock, but the owner never heard they had come.
+  it("still reaches the owner when the connection drops once, and is remembered once", async () => {
+    fetchMock.mockRejectedValueOnce(reset()).mockResolvedValueOnce(Response.json({ ok: true, result: {} }));
+    const telling = notifyOwner(linked(), "m1", NOTICE);
+    await vi.runAllTimersAsync();
+    await telling;
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(String(fetchMock.mock.calls[1]![1]!.body))).toMatchObject({ chat_id: "7", text: NOTICE });
+    expect(rememberInThread).toHaveBeenCalledTimes(1);
+  });
+
+  it("logs a notice that never got through, and doesn't throw or remember it", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    fetchMock.mockImplementation(async () => {
+      throw reset();
+    });
+    const telling = notifyOwner(linked(), "m1", NOTICE);
+    await vi.runAllTimersAsync();
+    await expect(telling).resolves.toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(logged).toHaveBeenCalledWith("[munshi] owner notice failed:", expect.any(TypeError));
+    expect(rememberInThread).not.toHaveBeenCalled();
+    logged.mockRestore();
   });
 });
