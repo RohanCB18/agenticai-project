@@ -1,12 +1,12 @@
 import "server-only";
-import { type Balance, type Customer, defaultAlertLevel, type KhataStore, type LedgerEntry, orderGoods, type PaymentLink, type Product, type Supplier, supplierAccount, type SupplierOrderRecord, type SupplierPayout } from "@munshi/agents";
+import { type Balance, type Customer, defaultAlertLevel, type KhataStore, type LedgerEntry, orderGoods, pagesOverpaid, paidByWords, type PaymentLink, type Product, type Supplier, supplierAccount, type SupplierOrderRecord, type SupplierPayout } from "@munshi/agents";
 import { formatINR } from "@munshi/db";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { cashfreeSendsSms, createPaymentLink as createCashfreeLink, createUpiQr } from "@/lib/cashfree";
 import { cancelOpenRequests, reconcilePayments } from "@/lib/payments";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { BENEFICIARY_UNUSABLE, createBeneficiary, newBeneficiaryId, newTransferId, payoutsConfigured } from "@/lib/cashfree-payouts";
-import { maskedAccount, sendFromBalance, settlePayout, whyNotPaid } from "@/lib/supplier-payouts";
+import { closeSupplierPages, maskedAccount, sendFromBalance, settlePayout, whyNotPaid } from "@/lib/supplier-payouts";
 
 const LINK_TTL_MS = 3 * 24 * 60 * 60 * 1000; // udhaar links stay valid for 3 days
 const SUPPLIER_LINK_TTL_MS = 24 * 60 * 60 * 1000; // a supplier payment page is for paying now, so a day
@@ -18,7 +18,7 @@ function must<T>(result: { data: T | null; error: { message: string } | null }, 
 }
 
 type CustomerRow = { id: string; name: string; aliases: string[]; phone: string | null; language: Customer["language"] };
-type EntryRow = { id: string; kind: LedgerEntry["kind"]; amount_paise: number; customer_id: string | null; note: string | null; created_at: string; source?: string };
+type EntryRow = { id: string; kind: LedgerEntry["kind"]; amount_paise: number; customer_id: string | null; supplier_id?: string | null; note: string | null; created_at: string; source?: string };
 type ProductRow = {
   id: string;
   name: string;
@@ -38,6 +38,7 @@ const toEntry = (r: EntryRow): LedgerEntry => ({
   kind: r.kind,
   amountPaise: Number(r.amount_paise),
   customerId: r.customer_id,
+  ...(r.supplier_id ? { supplierId: r.supplier_id } : {}),
   note: r.note,
   createdAt: r.created_at,
   ...(r.source ? { source: r.source } : {}),
@@ -78,6 +79,26 @@ export function createSupabaseKhataStore(db: SupabaseClient, merchantId: string,
   }
 
   const actor = opts.actor ?? "khata-agent"; // who asked for a write, for approvals and the audit log
+
+  /**
+   * Money the owner gave these suppliers themselves, newest first. The entries Cashfree's payments
+   * get (source "webhook") are left out: supplier_payouts has those already.
+   */
+  async function outsidePayments(supplierIds: string[], limit: number) {
+    const rows = must(
+      await db
+        .from("ledger_entries")
+        .select("amount_paise, note, created_at")
+        .eq("merchant_id", merchantId)
+        .eq("kind", "supplier_payment")
+        .neq("source", "webhook")
+        .in("supplier_id", supplierIds)
+        .order("created_at", { ascending: false })
+        .limit(limit),
+      "Read money given to suppliers",
+    ) as { amount_paise: number | string; note: string | null; created_at: string }[];
+    return rows.map((r) => ({ amountPaise: Number(r.amount_paise), note: r.note, at: r.created_at }));
+  }
 
   const store: KhataStore = {
     async listCustomers() {
@@ -155,7 +176,7 @@ export function createSupabaseKhataStore(db: SupabaseClient, merchantId: string,
     async recentEntries(limit, customerId) {
       let q = db
         .from("ledger_entries")
-        .select("id, kind, amount_paise, customer_id, note, created_at, source")
+        .select("id, kind, amount_paise, customer_id, supplier_id, note, created_at, source")
         .eq("merchant_id", merchantId)
         .order("created_at", { ascending: false })
         .limit(limit);
@@ -409,17 +430,45 @@ export function createSupabaseKhataStore(db: SupabaseClient, merchantId: string,
     },
 
     async recentSupplierPayouts(supplierId) {
-      const rows = must(
-        await db
+      const [payouts, given] = await Promise.all([
+        db
           .from("supplier_payouts")
           .select("amount_paise, status, utr, created_at")
           .eq("merchant_id", merchantId)
           .eq("supplier_id", supplierId)
           .order("created_at", { ascending: false })
           .limit(3),
-        "List supplier payments",
-      ) as { amount_paise: number | string; status: SupplierPayout["status"]; utr: string | null; created_at: string }[];
-      return rows.map((r) => ({ amountPaise: Number(r.amount_paise), status: r.status, utr: r.utr, at: r.created_at }));
+        outsidePayments([supplierId], 3),
+      ]);
+      const rows = must(payouts, "List supplier payments") as { amount_paise: number | string; status: SupplierPayout["status"]; utr: string | null; created_at: string }[];
+      return [
+        ...rows.map((r) => ({ amountPaise: Number(r.amount_paise), status: r.status, utr: r.utr, at: r.created_at })),
+        ...given.map((r) => ({ amountPaise: r.amountPaise, status: "success" as const, utr: null, at: r.at, paidBy: paidByWords(r.note) })),
+      ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+    },
+
+    async recordSupplierPayment({ supplier, amountPaise, paidBy }) {
+      // A wholesaler known only from its orders gets a record of its name, as a bill's supplier does.
+      const supplierId =
+        supplier.id ?? (must(await db.from("suppliers").insert({ merchant_id: merchantId, name: supplier.name }).select("id").single(), "Add supplier") as { id: string }).id;
+      const wrong = pagesOverpaid(await store.supplierAccount(supplier.name), amountPaise);
+      // The khata only, never supplier_payouts: those are Cashfree's, and Munshi asks Cashfree about them.
+      const row = must(
+        await db
+          .from("ledger_entries")
+          .insert({ merchant_id: merchantId, kind: "supplier_payment", amount_paise: amountPaise, supplier_id: supplierId, note: paidBy, source: opts.source, trace_id: opts.traceId })
+          .select("id, kind, amount_paise, customer_id, supplier_id, note, created_at, source")
+          .single(),
+        "Add supplier payment",
+      ) as EntryRow;
+      // The payment is saved: a page that can't be closed is said to be open, never an error.
+      const closedPages = wrong.length
+        ? await closeSupplierPages(createAdminClient(), merchantId, supplierId, wrong).catch((error: unknown) => {
+            console.warn("[munshi] couldn't close supplier payment pages:", error instanceof Error ? error.message : error);
+            return [];
+          })
+        : [];
+      return { entry: toEntry(row), closedPages };
     },
 
     async recentSupplierOrders(limit) {
@@ -473,27 +522,28 @@ export function createSupabaseKhataStore(db: SupabaseClient, merchantId: string,
           .limit(1000),
         "List supplier orders",
       ) as { id: string; order_ref: string; total_paise: number | string; created_at: string; lines: SupplierOrderRecord["lines"] | null }[];
-      if (orders.length === 0) return { due: [], pages: [] };
       const suppliers = must(await db.from("suppliers").select("id").eq("merchant_id", merchantId).ilike("name", exact), "Read supplier") as { id: string }[];
-      const payments = suppliers.length
-        ? (must(
-            await db
+      const ids = suppliers.map((s) => s.id);
+      const [payouts, given] = ids.length
+        ? await Promise.all([
+            db
               .from("supplier_payouts")
               .select("supplier_order_id, amount_paise, status, payment_url")
               .eq("merchant_id", merchantId)
               .in("status", ["pending", "success"])
-              .in(
-                "supplier_id",
-                suppliers.map((s) => s.id),
-              )
+              .in("supplier_id", ids)
               .order("created_at", { ascending: false })
               .limit(1000),
-            "Read supplier payouts",
-          ) as { supplier_order_id: string | null; amount_paise: number | string; status: SupplierPayout["status"]; payment_url: string | null }[])
-        : [];
+            outsidePayments(ids, 1000),
+          ])
+        : [{ data: [], error: null }, []];
+      const payments = must(payouts, "Read supplier payouts") as { supplier_order_id: string | null; amount_paise: number | string; status: SupplierPayout["status"]; payment_url: string | null }[];
       return supplierAccount(
         orders.map((o) => ({ id: o.id, orderRef: o.order_ref, totalPaise: Number(o.total_paise), createdAt: o.created_at, goods: orderGoods(o.lines) })),
-        payments.map((p) => ({ orderId: p.supplier_order_id, amountPaise: Number(p.amount_paise), status: p.status, hasPage: Boolean(p.payment_url) })),
+        [
+          ...payments.map((p) => ({ orderId: p.supplier_order_id, amountPaise: Number(p.amount_paise), status: p.status, hasPage: Boolean(p.payment_url) })),
+          ...given.map((p) => ({ orderId: null, amountPaise: p.amountPaise, status: "success" as const, hasPage: false })),
+        ],
       );
     },
 

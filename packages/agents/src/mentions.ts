@@ -41,7 +41,7 @@ function describe({ word, customers, products, suppliers = [] }: Mention) {
   const names = [
     ...customers.map((name) => `the customer ${name}`),
     ...products.map((name) => `the product ${name}`),
-    ...suppliers.map((name) => `the supplier ${name}, paid with supplierDues then paySupplier (supplierDues also says what the shop owes them)`),
+    ...suppliers.map((name) => `the supplier ${name}, paid with supplierDues then paySupplier (supplierDues also says what the shop owes them); money already given to them is recordSupplierPayment`),
   ];
   return names.length === 1 ? `"${word}" is ${names[0]}` : `"${word}" could be ${names.join(" or ")}`;
 }

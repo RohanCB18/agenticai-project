@@ -157,7 +157,8 @@ function isOpenQuestion(output: { type: string; value?: unknown }) {
 /**
  * True when the owner was asked about this exact repeat before their latest message, so a
  * "yes, it's new" from them can be trusted. A model setting confirmedNew on its own can't be:
- * in testing it did, and the same payment was saved twice.
+ * in testing it did, and the same payment was saved twice. `customer` is the supplier for money
+ * given to one.
  */
 export function ownerWasAskedAboutRepeat(messages: ModelMessage[], customer: string, amount: string): boolean {
   let lastOwner = messages.length - 1;
@@ -167,8 +168,8 @@ export function ownerWasAskedAboutRepeat(messages: ModelMessage[], customer: str
       message.role === "tool" &&
       message.content.some((part) => {
         if (part.type !== "tool-result" || part.output.type !== "json") return false;
-        const value = part.output.value as { status?: unknown; customer?: unknown; amount?: unknown } | null;
-        return value?.status === "possible_repeat" && value.customer === customer && value.amount === amount;
+        const value = part.output.value as { status?: unknown; customer?: unknown; supplier?: unknown; amount?: unknown } | null;
+        return value?.status === "possible_repeat" && (value.customer ?? value.supplier) === customer && value.amount === amount;
       }),
   );
 }

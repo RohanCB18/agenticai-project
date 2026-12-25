@@ -11,6 +11,11 @@ describe("describeActivity", () => {
     expect(a.meta).toBe("to Ramesh");
   });
 
+  it("shows cash given to a supplier as cash, not as a payment Munshi made", () => {
+    const a = describeActivity(row("supplier_payment_recorded", { supplier: "Sharma Traders", amountPaise: 50000, paidBy: "in cash" }));
+    expect(a).toMatchObject({ actor: "Munshi", title: "noted ₹500 you gave a supplier", meta: "to Sharma Traders, in cash" });
+  });
+
   it("marks money that came in as good news", () => {
     const a = describeActivity(row("payment_link_paid", { newlyPaid: 12050 }, "cashfree"));
     expect(a).toMatchObject({ actor: "Cashfree", tone: "success", title: "confirmed ₹120.50 received" });

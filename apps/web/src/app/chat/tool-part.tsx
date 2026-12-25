@@ -39,6 +39,7 @@ const LABELS: Record<string, string> = {
   makeChart: "Chart",
   checkGstPortal: "GST portal",
   paySupplier: "Supplier payment",
+  recordSupplierPayment: "Money given to a supplier",
   updateCustomer: "Customer details",
   customerHistory: "Khata history",
   lookupGst: "GST (official rates)",

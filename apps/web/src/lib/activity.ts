@@ -66,6 +66,8 @@ export function describeActivity(row: AuditRow, customerName: (id: unknown) => s
         meta: text(d.status) ? `Status: ${String(d.status).toLowerCase()}` : undefined,
       });
     }
+    case "supplier_payment_recorded":
+      return say(`noted ${rupees(d.amountPaise)} you gave a supplier`, "money", { meta: [text(d.supplier) ? `to ${d.supplier}` : undefined, text(d.paidBy)].filter(Boolean).join(", ") || undefined });
     case "supplier_order_placed":
       return say(`ordered ${rupees(d.totalPaise)} of stock`, "truck", { meta: text(d.supplier) ? `from ${d.supplier}` : undefined, detail: text(d.orderId) ? `Order ${d.orderId}` : undefined });
     case "restock_advice": {

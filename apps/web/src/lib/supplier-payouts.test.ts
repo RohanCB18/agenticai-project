@@ -1,12 +1,13 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { getLink, paidOnLinkOrders } from "./cashfree";
+import { cancelLink, getLink, paidOnLinkOrders } from "./cashfree";
 import { type createTransfer, getTransfer, type Transfer } from "./cashfree-payouts";
 import { notifyOwner } from "./payments";
-import { checkTransfer, linkOutcome, maskedAccount, payoutNotice, reconcilePayouts, sendFromBalance, settleSupplierLink, watchPayouts, whyNotPaid } from "./supplier-payouts";
+import { checkTransfer, closeSupplierPages, linkOutcome, maskedAccount, payoutNotice, reconcilePayouts, sendFromBalance, settleSupplierLink, watchPayouts, whyNotPaid } from "./supplier-payouts";
 
 vi.mock("./cashfree", async (original) => ({
   ...(await original<typeof import("./cashfree")>()),
+  cancelLink: vi.fn(async () => ({})),
   getLink: vi.fn(),
   paidOnLinkOrders: vi.fn(),
 }));
@@ -16,7 +17,7 @@ vi.mock("./cashfree-payouts", async (original) => ({
 }));
 vi.mock("./payments", () => ({ notifyOwner: vi.fn(async () => {}) }));
 
-type Row = { merchant_id: string; transfer_id: string; provider: string; status: string; amount_paise: number; created_at: string; status_code?: string | null; status_description?: string | null };
+type Row = { merchant_id: string; supplier_id?: string; transfer_id: string; provider: string; status: string; amount_paise: number; created_at: string; status_code?: string | null; status_description?: string | null };
 
 const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000).toISOString();
 
@@ -51,6 +52,28 @@ beforeEach(() => {
   vi.clearAllMocks();
   payouts = [{ merchant_id: "m1", transfer_id: "munshi_link1", provider: "easy_split", status: "pending", amount_paise: 10000, created_at: minutesAgo(2) }];
   db = fakeDb(payouts);
+});
+
+describe("closeSupplierPages", () => {
+  const page = (id: string, amount_paise: number, over: Partial<Row> = {}): Row => ({ merchant_id: "m1", supplier_id: "sup_1", transfer_id: id, provider: "easy_split", status: "pending", amount_paise, created_at: minutesAgo(5), ...over });
+
+  it("cancels the page paid another way at Cashfree, and leaves the others and transfers alone", async () => {
+    payouts = [page("p1", 146200), page("p2", 90000), page("t1", 146200, { provider: "payouts" }), page("x1", 146200, { supplier_id: "sup_2" })];
+    db = fakeDb(payouts);
+    expect(await closeSupplierPages(db, "m1", "sup_1", [146200])).toEqual([146200]);
+    expect(vi.mocked(cancelLink).mock.calls).toEqual([["p1"]]);
+    expect(payouts.map((p) => p.status)).toEqual(["failed", "pending", "pending", "pending"]);
+    // The owner heard it in the reply, and Cashfree's own report of it says nothing new.
+    expect(await settleSupplierLink(db, "p1", "cancelled", 0)).toBe(true);
+    expect(notifyOwner).not.toHaveBeenCalled();
+  });
+
+  it("leaves a page Cashfree won't cancel as it is: it may have just been paid", async () => {
+    vi.mocked(cancelLink).mockRejectedValueOnce(new Error("Cashfree cancel link failed (400): link_not_active"));
+    payouts = [page("p1", 146200)];
+    expect(await closeSupplierPages(fakeDb(payouts), "m1", "sup_1", [146200])).toEqual([]);
+    expect(payouts[0]!.status).toBe("pending");
+  });
 });
 
 describe("linkOutcome", () => {

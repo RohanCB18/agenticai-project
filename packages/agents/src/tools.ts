@@ -23,6 +23,9 @@ import { rankByName } from "./match";
 import { rankProducts, tooClose } from "./staples";
 import type { Customer, KhataStore, Product, Supplier, SupplierAccount } from "./store";
 import { askFor, latestQuoteId, type QuoteRequestItem, readQuote, SupplierError, type SupplierAgent, type SupplierQuote } from "./supplier";
+import { saysByHand, saysNotCash } from "./outside-payment";
+import { completedActions } from "./receipts";
+import { PAID_BY, type PaidBy } from "./supplier-account";
 import { planItems, planStock } from "./planning";
 import { quantitiesInWords, quoteForShortage, unitSaid } from "./shortage";
 
@@ -150,7 +153,7 @@ export type KhataToolOptions = {
 const LEDGER_LABELS: Record<string, string> = { credit_given: "udhaar", payment_received: "payment" };
 
 /** The entries an owner can correct, by the words the agent uses. */
-const CORRECTABLE = { udhaar: "credit_given", payment: "payment_received", sale: "sale", expense: "expense" } as const;
+const CORRECTABLE = { udhaar: "credit_given", payment: "payment_received", sale: "sale", expense: "expense", supplier_payment: "supplier_payment" } as const;
 
 /** "6 Dec, 11:56 am" in India time. */
 const indianTime = (iso: string) =>
@@ -197,6 +200,84 @@ async function resolveSupplier(store: KhataStore, name: string): Promise<Resolve
     return { ok: false, result: { status: "ambiguous_supplier", name, candidates: matches.slice(0, 3).map((m) => m.item.name), hint: "Ask the owner which one they meant." } };
   }
   return { ok: true, supplier: best.item };
+}
+
+type PaidSupplier = { id: string | null; name: string };
+
+/**
+ * The supplier the owner gave money to. Unlike paying one, this needs no account: a wholesaler known
+ * only from the shop's orders counts too, and "wholesaler ko 500 diye" is whoever is owed.
+ */
+async function resolvePaidSupplier(store: KhataStore, name: string | undefined, connected?: string): Promise<{ ok: true; supplier: PaidSupplier } | { ok: false; result: Record<string, unknown> }> {
+  const known: (PaidSupplier & { aliases: string[] })[] = (await store.listSuppliers()).map((s) => ({ id: s.id, name: s.name, aliases: s.aliases }));
+  const ordered = ((await store.recentSupplierOrders?.(50)) ?? []).map((o) => o.supplier);
+  for (const other of [...ordered, ...(connected ? [connected] : [])]) {
+    if (!known.some((s) => s.name.toLowerCase() === other.toLowerCase())) known.push({ id: null, name: other, aliases: [] });
+  }
+  const which = (names: string[]) => ({ ok: false as const, result: { status: "ambiguous_supplier", candidates: names, hint: "Nothing is saved yet. Ask the owner which supplier they gave the money to, then call this again." } });
+  if (!name || ANY_SUPPLIER.test(name.trim())) {
+    if (known.length === 1) return { ok: true, supplier: known[0]! };
+    const owed = await Promise.all(known.map(async (s) => owedIn(await store.supplierAccount(s.name))));
+    const owing = known.filter((_, i) => owed[i]! > 0);
+    return owing.length === 1 ? { ok: true, supplier: owing[0]! } : which(known.slice(0, 5).map((s) => s.name));
+  }
+  const matches = rankByName(name, known);
+  const [best, second] = matches;
+  if (!best) {
+    return {
+      ok: false,
+      result: {
+        status: "supplier_not_found",
+        supplier: name,
+        suppliers: known.slice(0, 5).map((s) => s.name),
+        hint: "Nothing is saved: Munshi knows no supplier by that name. Say so, and ask the owner whether they meant one of these suppliers or it was a shop expense.",
+      },
+    };
+  }
+  if (second && best.score - second.score < 0.1 && best.score < 1) return which(matches.slice(0, 3).map((m) => m.item.name));
+  return { ok: true, supplier: best.item };
+}
+
+/** How far back a payment Munshi itself made is taken for the one the owner is telling it about. */
+const MUNSHI_PAID_MS = 24 * 3_600_000;
+
+/**
+ * The same money, already in the books: told to Munshi minutes ago, or paid by Munshi itself through
+ * Cashfree in the last day. Saved again, it would come off what the shop owes twice.
+ */
+async function recentSupplierTwin(store: KhataStore, supplier: PaidSupplier, amountPaise: number, byHand: boolean) {
+  if (!supplier.id) return null;
+  const now = Date.now();
+  const same = { status: "possible_repeat", supplier: supplier.name, amount: formatINR(amountPaise) };
+  const told = (await store.recentEntries(100)).find(
+    (e) => e.kind === "supplier_payment" && e.source !== "webhook" && e.supplierId === supplier.id && e.amountPaise === amountPaise && now - Date.parse(e.createdAt) < REPEAT_WINDOW_MS,
+  );
+  if (told) {
+    return {
+      ...same,
+      savedMinutesAgo: Math.max(0, Math.round((now - Date.parse(told.createdAt)) / 60_000)),
+      hint: "The same payment was saved a few minutes ago. Ask the owner whether this is a new one. If they say yes, call again with confirmedNew: true.",
+    };
+  }
+  // A page nobody has paid yet isn't a payment. But "1,462 de diye" may well be the owner saying they
+  // paid on it, and Cashfree will count that by itself: only money handed over is surely another payment.
+  const pages = (await store.supplierAccount(supplier.name)).pages.map((p) => p.amountPaise);
+  if (!byHand && pages.includes(amountPaise)) {
+    return {
+      ...same,
+      openPaymentPage: same.amount,
+      hint: "Nothing is saved yet. Munshi had sent the owner a Cashfree payment page for exactly this amount, and Cashfree hasn't reported it paid. Ask whether they paid on that page (then there is nothing to save: Munshi counts it by itself when Cashfree confirms) or gave the money separately, like cash. If separately, call again with confirmedNew: true.",
+    };
+  }
+  const sent = ((await store.recentSupplierPayouts?.(supplier.id)) ?? []).find(
+    (p) => !p.paidBy && p.amountPaise === amountPaise && (p.status === "success" || (p.status === "pending" && !pages.includes(p.amountPaise))) && now - Date.parse(p.at) < MUNSHI_PAID_MS,
+  );
+  if (!sent) return null;
+  return {
+    ...same,
+    munshiPaidAt: indianTime(sent.at),
+    hint: "Munshi itself paid this supplier the same amount through Cashfree at munshiPaidAt, and that is already counted. Ask the owner whether this is another payment they made themselves. If they say yes, call again with confirmedNew: true.",
+  };
 }
 
 /** An order with no delivery on record after this long isn't what "when will it come?" is about. */
@@ -320,6 +401,39 @@ export function createKhataTools(store: KhataStore, shopName = "your shop", opti
   let stockRaised = false;
   let saleSaved = false;
   let shortageTold = false;
+
+  // Live, the model saved a payment to a supplier, called the tool again for the same message, and asked
+  // the owner whether the entry it had just made was a new one. Payments saved this turn, by supplier and amount.
+  const givenThisTurn = new Map<string, Promise<Record<string, unknown>>>();
+
+  async function saveGiven(to: PaidSupplier, amountPaise: number, paidBy: PaidBy, sureItIsNew: boolean, byHand: boolean): Promise<Record<string, unknown>> {
+    const twin = sureItIsNew ? null : await recentSupplierTwin(store, to, amountPaise, byHand);
+    if (twin) return twin;
+    const { entry, closedPages } = await store.recordSupplierPayment({ supplier: to, amountPaise, paidBy });
+    await store.audit("supplier_payment_recorded", { supplier: to.name, entryId: entry.id, amountPaise, paidBy: PAID_BY[paidBy], ...(closedPages.length ? { closedPages } : {}) });
+    const account = await store.supplierAccount(to.name);
+    const owed = formatINR(owedIn(account));
+    const stillOpen = account.pages.some((p) => p.amountPaise === amountPaise);
+    return {
+      status: "recorded",
+      entryId: entry.id,
+      supplier: to.name,
+      amount: formatINR(amountPaise),
+      paid: PAID_BY[paidBy],
+      shopOwes: owed,
+      ...(account.advancePaise ? { paidBeyondOrders: formatINR(account.advancePaise) } : {}),
+      ...(closedPages.length ? { closedPaymentPages: closedPages.map(formatINR) } : {}),
+      hint: [
+        `Saved. Tell the owner, speaking to them directly, that the ${formatINR(amountPaise)} they gave ${to.name} is written down, and that ${owed} is still to be paid to them.`,
+        account.advancePaise ? `They have given ${formatINR(account.advancePaise)} more than the orders Munshi knows of: say it will come off the next order.` : "",
+        closedPages.length ? `Munshi closed the payment page it had sent for ${closedPages.map(formatINR).join(" and ")}, so it isn't paid twice: say so.` : "",
+        stillOpen ? `The payment page for ${formatINR(amountPaise)} is still open: tell them not to pay on it if this money was for the same order.` : "",
+        "The money has already been given: end there, and don't offer or ask to pay or send anything.",
+      ]
+        .filter(Boolean)
+        .join(" "),
+    };
+  }
 
   const quantity = (n: number, unit: string) => `${Number(n.toFixed(3))} ${unit}`;
 
@@ -574,14 +688,21 @@ export function createKhataTools(store: KhataStore, shopName = "your shop", opti
       description:
         "Fix an entry the owner says was wrong: change its amount ('bijli ka bill 800 nahi 600 tha', 'Ramesh ka 450 galat likha, 400 tha') or remove it ('last wala hata do', rightAmount 0). Finds the latest matching entry of the last 7 days. Never record a new entry to fix a wrong one.",
       inputSchema: z.object({
-        kind: z.enum(["udhaar", "payment", "sale", "expense"]),
+        kind: z.enum(["udhaar", "payment", "sale", "expense", "supplier_payment"]).describe("payment: money from a customer; supplier_payment: money the owner gave a supplier"),
         customerName: z.string().optional().describe("For udhaar and payments"),
+        supplierName: z.string().optional().describe("For supplier_payment"),
         wrongAmount: Rupees.optional().describe("The amount as it was recorded, if the owner said it"),
         rightAmount: z.number().min(0).max(10_00_000).describe("The correct amount in rupees; 0 removes the entry"),
       }),
-      execute: async ({ kind, customerName, wrongAmount, rightAmount }) => {
+      execute: async ({ kind, customerName, supplierName, wrongAmount, rightAmount }) => {
         const ledgerKind = CORRECTABLE[kind];
         let customer: Customer | undefined;
+        let paid: PaidSupplier | undefined;
+        if (kind === "supplier_payment") {
+          const r = await resolvePaidSupplier(store, supplierName ?? customerName, supplier?.name);
+          if (!r.ok) return r.result;
+          paid = r.supplier;
+        }
         if (kind === "udhaar" || kind === "payment") {
           if (!customerName) return { status: "need_customer", hint: "Ask the owner whose entry it was." };
           const r = await resolveCustomer(store, customerName);
@@ -590,10 +711,12 @@ export function createKhataTools(store: KhataStore, shopName = "your shop", opti
         }
         const since = Date.now() - 7 * 86_400_000;
         const wrongPaise = wrongAmount === undefined ? undefined : rupeesToPaise(wrongAmount);
-        const entry = (await store.recentEntries(200, customer?.id)).find(
-          (e) => e.kind === ledgerKind && Date.parse(e.createdAt) >= since && (wrongPaise === undefined || e.amountPaise === wrongPaise),
+        const matching = (await store.recentEntries(200, customer?.id)).filter(
+          (e) => e.kind === ledgerKind && Date.parse(e.createdAt) >= since && (wrongPaise === undefined || e.amountPaise === wrongPaise) && (!paid || (paid.id !== null && e.supplierId === paid.id)),
         );
-        const what = `${kind === "udhaar" ? "Udhaar" : kind[0]!.toUpperCase() + kind.slice(1)}${customer ? ` ${customer.name}` : ""}`;
+        // What the owner told Munshi they paid comes before what Munshi paid through Cashfree.
+        const entry = (paid && matching.find((e) => e.source !== "webhook")) ?? matching[0];
+        const what = paid ? `Payment to ${paid.name}` : `${kind === "udhaar" ? "Udhaar" : kind[0]!.toUpperCase() + kind.slice(1)}${customer ? ` ${customer.name}` : ""}`;
         if (!entry) {
           return {
             status: "entry_not_found",
@@ -611,6 +734,7 @@ export function createKhataTools(store: KhataStore, shopName = "your shop", opti
         const was = formatINR(entry.amountPaise); // read before the change
         await store.correctLedgerEntry(entry.id, rightPaise > 0 ? rightPaise : null);
         const balance = customer ? (await store.balances(customer.id))[0] : undefined;
+        const account = paid ? await store.supplierAccount(paid.name) : null;
         return {
           status: rightPaise > 0 ? "corrected" : "removed",
           entry: what,
@@ -618,6 +742,7 @@ export function createKhataTools(store: KhataStore, shopName = "your shop", opti
           ...(rightPaise > 0 ? { now: formatINR(rightPaise) } : {}),
           recordedOn: indianDate(entry.createdAt),
           ...(balance ? dues(balance.outstandingPaise) : {}),
+          ...(account ? { shopOwes: formatINR(owedIn(account)) } : {}),
         };
       },
     }),
@@ -1265,14 +1390,16 @@ export function createKhataTools(store: KhataStore, shopName = "your shop", opti
           // Named totalDue beside a waiting page, what can be paid now was read out as the total.
           // With an amount named, it isn't needed at all.
           ...(waiting > 0 ? { totalOwed: formatINR(due + waiting), ...(amount ? {} : { payableNow: formatINR(due) }) } : { totalDue: formatINR(due) }),
+          ...(account.advancePaise ? { paidBeyondOrders: formatINR(account.advancePaise) } : {}),
         };
         if (!r.ok) return { ...r.result, unpaidOrders: unpaid, ...open };
         // Past payments, each with its date: live, "pay kar diya?" was answered with a payment two
         // days old as if it were today's, from the chat's memory.
-        const paid = ((await store.recentSupplierPayouts?.(r.supplier.id)) ?? []).map((p) => ({
+        const paid = ((await store.recentSupplierPayouts?.(r.supplier.id)) ?? []).slice(0, 3).map((p) => ({
           amount: formatINR(p.amountPaise),
           status: p.status,
           on: indianDate(p.at),
+          ...(p.paidBy ? { how: `${p.paidBy}, by the owner` } : {}),
           ...(p.utr ? { utr: p.utr } : {}),
         }));
         const history = paid.length ? { recentPayments: paid, paymentsNote: PAST_PAYMENTS_NOTE } : {};
@@ -1307,6 +1434,38 @@ export function createKhataTools(store: KhataStore, shopName = "your shop", opti
           ...history,
           hint: `${askedPaise && howMuch ? `First tell the owner ${formatINR(due + waiting)} is owed in all. ` : ""}${payQuestionHint(askedPaise, due, waiting)}`,
         };
+      },
+    }),
+
+    recordSupplierPayment: tool({
+      description:
+        "Save money the owner has ALREADY given a supplier or wholesaler themselves, outside Munshi: cash, or from their own UPI app or bank (\"Sharma Traders ko 500 cash diye\", \"wholesaler ko 2000 de diye\", \"paid Sharma 500 on GPay\"). Lowers what the shop owes them. Moves no money. Never for a request to pay (\"500 bhej do\", \"payment kar do\"): that is supplierDues, then paySupplier.",
+      inputSchema: z.object({
+        supplierName: z.string().optional().describe("The supplier the owner named. Leave out when they only said 'supplier' or 'wholesaler'."),
+        amount: Rupees,
+        method: z.enum(Object.keys(PAID_BY) as [PaidBy, ...PaidBy[]]).default("cash").describe("How they gave it. cash unless they said UPI (GPay, PhonePe, Paytm), bank transfer or cheque"),
+        confirmedNew: ConfirmedNew,
+      }),
+      execute: async ({ supplierName, amount, method, confirmedNew }, { messages }) => {
+        const r = await resolvePaidSupplier(store, supplierName, supplier?.name);
+        if (!r.ok) return r.result;
+        const amountPaise = rupeesToPaise(amount);
+        const key = `${r.supplier.name} ${amountPaise}`;
+        // Two calls can also run at once: the second must find the first before anything is awaited.
+        const running = givenThisTurn.get(key);
+        const earlier = running && (await running.catch(() => null));
+        if (earlier?.status === "recorded") return { ...earlier, status: "already_saved" };
+        // Saved since the owner's message by a run whose reply came back empty: its retry has tools of its own.
+        const turn = messages.slice(messages.map((m) => m.role).lastIndexOf("user") + 1);
+        const before = completedActions(turn).find((a) => a.tool === "recordSupplierPayment" && a.output.supplier === r.supplier.name && a.output.amount === formatINR(amountPaise));
+        if (before) return { ...before.output, status: "already_saved" };
+        // "cash" is also what the model says when the owner didn't say how: go by their own words.
+        const words = lastOwnerText(messages);
+        const byHand = words ? saysByHand(words) : method !== "upi" && method !== "bank";
+        const paidBy = words && !saysNotCash(messages) ? "cash" : (method ?? "cash");
+        const saving = saveGiven(r.supplier, amountPaise, paidBy, Boolean(confirmedNew) && repeatConfirmed(messages, r.supplier.name, formatINR(amountPaise)), byHand);
+        givenThisTurn.set(key, saving);
+        return saving;
       },
     }),
 

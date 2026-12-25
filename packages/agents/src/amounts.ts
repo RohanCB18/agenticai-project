@@ -44,6 +44,11 @@ const NO = /(?<![\p{L}\p{M}])(?:no|not|nahi+n?|nah|mat|beda|venda|vendam|नह�
 export function yesToQuestion(messages: ModelMessage[]): { question: string; amount: number | null } | null {
   const answer = lastOwnerText(messages).trim();
   if (answer.split(/\s+/).length > 4 || !YES.test(answer) || NO.test(answer)) return null;
+  return lastQuestion(messages);
+}
+
+/** The question Munshi ended on just before the owner's latest message, and the amount in it. */
+export function lastQuestion(messages: ModelMessage[]): { question: string; amount: number | null } | null {
   let owner = messages.length - 1;
   while (owner >= 0 && messages[owner]!.role !== "user") owner--;
   const asked = messages
@@ -56,11 +61,30 @@ export function yesToQuestion(messages: ModelMessage[]): { question: string; amo
   if (end < 0) return null;
   // Only the question itself: the sentences before it may name other amounts.
   const question = text.slice(0, end).split(/[!?।\n]|\.(?=\s+\p{Lu})/u).at(-1) ?? "";
-  for (const pattern of NEXT_TO_CURRENCY) {
-    const match = pattern.exec(question);
-    if (match?.[1]) return { question, amount: toRupees(match[1]) };
-  }
-  return { question, amount: null };
+  return { question, amount: amountAsked(question) };
+}
+
+// "kya 100 bhejun": a number right before the word for paying needs no currency.
+const RIGHT_BEFORE_PAYING = new RegExp(String.raw`(?<![\p{L}\p{N}_.,/-])${NUMBER}\s+(?:ka\s+)?(?:bhej|pay|transfer|send|kalis|भेज|पेमेंट|ಕಳ)`, "iu");
+/** "₹100 bhejun ya poora ₹3,900?" */
+const OR_AMOUNT = new RegExp(String.raw`(?<![\p{L}\p{M}])(?:ya|or|athava|या|ಅಥವಾ)\s+(?:\S+\s+){0,3}?(?:${CURRENCY}\s*)?\d`, "iu");
+
+/**
+ * The amount a question of Munshi's asks about: the one nearest its end. With real Sarvam, "Unka total
+ * ₹3,900 baaki hai, Sharma Traders ko ₹100 bhejun?" and a "haan" brought up a button for ₹3,900, the
+ * first amount in the sentence.
+ */
+function amountAsked(question: string): number | null {
+  const plain = question.replace(/\([^)]*\)/g, " ");
+  const inOrder = plain.split(/,(?!\d)|[;:–—]/u).map((clause) =>
+    [...NEXT_TO_CURRENCY, RIGHT_BEFORE_PAYING]
+      .flatMap((pattern) => [...clause.matchAll(new RegExp(pattern.source, "giu"))].map((m) => ({ at: m.index + m[0].indexOf(m[1]!), digits: m[1]! })))
+      .sort((a, b) => a.at - b.at),
+  );
+  const amounts = inOrder.flat();
+  // Of two amounts to choose from, a yes is taken for the first, as it is what was asked.
+  const found = OR_AMOUNT.test(plain) ? amounts[0] : amounts.at(-1);
+  return found ? toRupees(found.digits) : null;
 }
 
 /**

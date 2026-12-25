@@ -17,6 +17,7 @@ export * from "./habits";
 export * from "./reminders";
 export * from "./supplier";
 export * from "./supplier-account";
+export * from "./outside-payment";
 export * from "./charts";
 export * from "./browser";
 export * from "./restock";

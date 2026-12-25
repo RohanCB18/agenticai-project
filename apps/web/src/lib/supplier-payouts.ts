@@ -1,7 +1,7 @@
 import "server-only";
 import { formatINR } from "@munshi/db";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { getLink, LINK_STATUS, type LinkStatus, paidOnLinkOrders } from "@/lib/cashfree";
+import { cancelLink, getLink, LINK_STATUS, type LinkStatus, paidOnLinkOrders } from "@/lib/cashfree";
 import { createTransfer, getTransfer, type PayoutEvent, type PayoutStatus, transferEvent } from "@/lib/cashfree-payouts";
 import { notifyOwner } from "@/lib/payments";
 
@@ -103,6 +103,39 @@ export async function record(admin: SupabaseClient, event: PayoutEvent, provider
   const notice = settled?.changed ? payoutNotice(settled, event, provider) : null;
   if (notice) await notifyOwner(admin, settled!.merchant_id, notice);
   return settled;
+}
+
+/**
+ * Closes a supplier's open payment pages for these amounts, because the owner has paid them another
+ * way, and returns the amounts closed. Settled here without a notice: the reply already says so, and
+ * Cashfree's own report of the cancelled link then changes nothing. If Cashfree refuses (say the page
+ * was paid a moment ago) it stays as it is, so that payment is still recorded.
+ */
+export async function closeSupplierPages(admin: SupabaseClient, merchantId: string, supplierId: string, amounts: number[]): Promise<number[]> {
+  const { data, error } = await admin
+    .from("supplier_payouts")
+    .select("transfer_id, amount_paise")
+    .eq("merchant_id", merchantId)
+    .eq("supplier_id", supplierId)
+    .eq("provider", "easy_split")
+    .eq("status", "pending");
+  if (error) throw new Error(`Read supplier payment pages failed: ${error.message}`);
+  const open = ((data ?? []) as { transfer_id: string; amount_paise: number | string }[]).map((r) => ({ id: r.transfer_id, amountPaise: Number(r.amount_paise) }));
+  const closed: number[] = [];
+  for (const amount of amounts) {
+    const at = open.findIndex((p) => p.amountPaise === amount);
+    if (at < 0) continue;
+    const [page] = open.splice(at, 1);
+    try {
+      await cancelLink(page!.id);
+    } catch (refused) {
+      console.warn(`[munshi] supplier payment page ${page!.id} not closed:`, refused instanceof Error ? refused.message : refused);
+      continue;
+    }
+    await settlePayout(admin, { transferId: page!.id, status: "failed", statusCode: "CANCELLED", description: "closed, as you paid another way", utr: null, cfTransferId: null });
+    closed.push(amount);
+  }
+  return closed;
 }
 
 /** Payments still waiting after this long aren't checked any more: links have expired, transfers settled. */

@@ -9,6 +9,7 @@ import { chosenLanguageRule, plainlyHindi, standingLanguage, withoutOldLanguageW
 import type { KhataStore } from "./store";
 import type { SupplierAgent } from "./supplier";
 import { findMentions, type Mention, mentionsHint, mentionsNote, onlyAboutSupplier } from "./mentions";
+import { alreadyPaidNote, alreadyPaidSupplier, onlyThatPayment, PAYING_TOOLS, savesAtOnce, SAVING_TOOLS } from "./outside-payment";
 import { completedActions, heldBack, reportsEntry } from "./receipts";
 import { passToRightDesk } from "./redirect";
 import { forgetOldToolResults, withoutOldSlips } from "./threads";
@@ -196,11 +197,19 @@ export function createKhataAgent({ model: baseModel, store, shopName, language, 
     })().catch(() => []);
     return mentions;
   };
+  // Money the owner has already given a supplier: something to write down, never something to pay.
+  let alreadyPaid: Promise<false | { save: boolean; only: boolean }> | undefined;
+  const alreadyPaidFor = (messages: ModelMessage[]) => {
+    alreadyPaid ??= Promise.all([mentionsFor(messages), store.listSuppliers()])
+      .then(([found, suppliers]) => alreadyPaidSupplier(messages, found, suppliers) && { save: savesAtOnce(messages, found, suppliers), only: onlyThatPayment(messages, suppliers) })
+      .catch(() => false as const);
+    return alreadyPaid;
+  };
   let route: Promise<Route> | undefined;
   const routeFor = (messages: ModelMessage[]) => {
     route ??= specialists
-      ? mentionsFor(messages)
-          .then((found) => routeMessage(model, messages, asksForQr(messages), mentionsHint(found), onlyAboutSupplier(latestOwnerText(messages) ?? "", found)))
+      ? Promise.all([mentionsFor(messages), alreadyPaidFor(messages)])
+          .then(([found, paid]) => routeMessage(model, messages, asksForQr(messages), mentionsHint(found), paid !== false || onlyAboutSupplier(latestOwnerText(messages) ?? "", found)))
           .then((r) => (onRoute?.(r), r))
       : Promise.resolve<Route>({ desk: "general", by: "fallback", ms: 0, tokens: 0 });
     return route;
@@ -235,10 +244,11 @@ export function createKhataAgent({ model: baseModel, store, shopName, language, 
       // this turn has a tool result: shown on every step, the model kept re-calling tools until the
       // step limit and never answered. The desk, language and shop facts are looked up together.
       shopFacts ??= (recall ? mentionsFor(messages).then((found) => recall(latestOwnerText(messages) ?? "", [...new Set(found.flatMap((m) => m.customers))])) : shopFactsNote(store)).catch(() => null);
-      const [rule, facts, routed, found] = await Promise.all([replyRule(messages), shopFacts, routeFor(messages), mentionsFor(messages)]);
+      const [rule, facts, routed, found, paidAlready] = await Promise.all([replyRule(messages), shopFacts, routeFor(messages), mentionsFor(messages), alreadyPaidFor(messages)]);
       const fresh = hasResultThisTurn(messages) ? null : FRESH_FIGURES_RULE;
-      const recordIt = reportsEntry(latestOwnerText(messages)) && !entrySettledThisTurn(messages);
-      const note = [facts && languageChosen ? withoutOldLanguageWishes(facts) : facts, mentionsNote(found), recordIt ? RECORD_IT_NOTE : null, fresh, rule, extraNote].filter(Boolean).join("\n");
+      const settled = entrySettledThisTurn(messages);
+      const recordIt = settled ? null : paidAlready ? alreadyPaidNote(messages) : reportsEntry(latestOwnerText(messages)) ? RECORD_IT_NOTE : null;
+      const note = [facts && languageChosen ? withoutOldLanguageWishes(facts) : facts, mentionsNote(found), recordIt, fresh, rule, extraNote].filter(Boolean).join("\n");
 
       // A desk that got the wrong message passes it on once; the turn then stays at that desk.
       const handedOff = handedOffTo(messages);
@@ -247,14 +257,22 @@ export function createKhataAgent({ model: baseModel, store, shopName, language, 
       // it. An owner showing a customer a QR that doesn't exist is not something to leave to a prompt.
       // (Sarvam rejects naming a tool in tool_choice, so offer only this tool and require a call.)
       const forceQr = stepNumber === 0 && asksForQr(messages);
+      // Money already given, with the supplier and the amount: saved first, whatever else was said.
+      // Not when this turn has saved it: after an empty reply, the app asks again with that result in hand.
+      const forceSave = stepNumber === 0 && !settled && paidAlready !== false && paidAlready.save;
       // A hand-off means a tool is needed, so the desk that receives it must call one.
-      const mustAct = forceQr || justHandedOff(messages);
+      const mustAct = forceQr || forceSave || justHandedOff(messages);
+      const offered = deskTools(desk, !handedOff);
+      // Saved, and nothing else was said: only a reply is left. It keeps the one tool, which won't save
+      // the same payment twice: left with none, real Sarvam ended without a word 6 times in 50.
+      const forPaid = (only: boolean) =>
+        offered.filter((name) => (!settled ? SAVING_TOOLS.includes(name) : only ? name === "recordSupplierPayment" : !PAYING_TOOLS.includes(name)));
       return {
         ...(note ? { model: withClosingNote(model, note) } : {}),
         // Without the old figures to copy, the model has to look them up again.
         ...(stepNumber === 0 ? { messages: forgetOldToolResults(messages) } : {}),
         instructions: deskInstructions(desk, shopName, language, channel),
-        activeTools: onlyToReport(messages) ? [] : forceQr ? ["showPaymentQr" as const] : deskTools(desk, !handedOff),
+        activeTools: onlyToReport(messages) ? [] : forceQr ? ["showPaymentQr" as const] : forceSave ? ["recordSupplierPayment" as const] : paidAlready ? forPaid(paidAlready.only) : offered,
         ...(mustAct ? { toolChoice: "required" as const } : {}),
       };
     },
