@@ -22,7 +22,7 @@ beforeEach(async () => {
 describe("khata tools", () => {
   it("records udhaar in paise and reports the new balance", async () => {
     const out = await tools.recordCredit.execute!({ customerName: "ರಮೇಶ್", amount: 450.5 }, ctx);
-    expect(out).toMatchObject({ status: "recorded", customer: "Ramesh", nowOwes: "₹450.5" });
+    expect(out).toMatchObject({ status: "recorded", customer: "Ramesh", nowOwes: "₹450.50" });
     expect(store.entries[0]?.amountPaise).toBe(45050);
   });
 
@@ -582,6 +582,60 @@ describe("paying suppliers", () => {
     });
   });
 
+  it("counts money paid for no particular order, and an order waiting on its payment page", async () => {
+    // Live, 23 Dec 2026: ₹2,600 paid by amount never came off, and a page nobody had paid hid its order.
+    store.payouts = [
+      { id: "pay_1", supplierId: "sup_1", status: "success", amountPaise: 260000, utr: "U1", reason: null },
+      { id: "pay_2", supplierId: "sup_1", supplierOrderId: "ST-2", status: "pending", amountPaise: 150000, utr: null, reason: null, paymentUrl: "https://payments-test.cashfree.com/links/x" },
+    ];
+    const out = await tools.supplierDues.execute!({ supplierName: "Sharma Traders" }, ctx);
+    expect(out).toMatchObject({
+      totalOwed: "₹3,100",
+      payableNow: "₹1,600",
+      unpaidOrders: [{ orderId: "ST-1", amount: "₹1,600", partPaid: "₹1,600 left of ₹4,200" }],
+      waitingOnPaymentPage: [{ amount: "₹1,500" }],
+      hint: expect.stringMatching(/₹3,100 is owed in all.*₹1,500 is waiting on a payment page.*whether to pay the other ₹1,600 now/),
+    });
+    // With an amount named, the only total it can say is the whole one.
+    const named = await tools.supplierDues.execute!({ supplierName: "Sharma Traders", amount: 100 }, ctx);
+    expect(named).toMatchObject({ totalOwed: "₹3,100", ownerAsked: "₹100", hint: expect.stringContaining("the ₹3,100 owed in all") });
+    expect(named).not.toHaveProperty("payableNow");
+    // Only the page is left: never offered to be paid a second way.
+    store.payouts[0]!.amountPaise = 420000;
+    expect(await tools.supplierDues.execute!({ supplierName: "Sharma Traders" }, ctx)).toMatchObject({ payableNow: "₹0", totalOwed: "₹1,500", hint: expect.stringContaining("it could be paid twice") });
+  });
+
+  it("doesn't take another number for a payment when the owner asks how much is owed", async () => {
+    const said = (content: string) => ({ messages: [{ role: "user", content }] }) as never;
+    const asked = await tools.supplierDues.execute!({ supplierName: "Sharma Traders" }, said("Rohan ne 100 diye aur Sharma Traders ko kitna dena hai?"));
+    expect(asked).toMatchObject({ totalDue: "₹5,700" });
+    expect(asked).not.toHaveProperty("ownerAsked");
+    expect(await tools.supplierDues.execute!({ supplierName: "Sharma Traders" }, said("Sharma Traders ko 100 bhej do"))).toMatchObject({ ownerAsked: "₹100" });
+    // Both at once: the total first, then the amount they named.
+    expect(await tools.supplierDues.execute!({ supplierName: "Sharma Traders", amount: 500 }, said("Sharma Traders ka kitna baaki hai? 500 bhej do"))).toMatchObject({
+      ownerAsked: "₹500",
+      hint: expect.stringMatching(/^First tell the owner ₹5,700 is owed in all/),
+    });
+  });
+
+  it("works out who is meant when the owner names no supplier", async () => {
+    store.suppliers.push({ id: "sup_2", name: "Gupta Wholesale", aliases: [], account: null, verified: false });
+    for (const supplierName of [undefined, "wholesaler", "Supplier"]) {
+      expect(await tools.supplierDues.execute!({ supplierName }, ctx)).toMatchObject({ status: "dues", supplier: "Sharma Traders", totalDue: "₹5,700" });
+    }
+    store.supplierOrders.push({ ...order("GW-1", 90000), supplier: "Gupta Wholesale" });
+    expect(await tools.supplierDues.execute!({}, ctx)).toMatchObject({
+      status: "all_suppliers",
+      suppliers: [
+        { name: "Sharma Traders", owed: "₹5,700" },
+        { name: "Gupta Wholesale", owed: "₹900" },
+      ],
+      totalOwed: "₹6,600",
+    });
+    store.supplierOrders = [];
+    expect(await tools.supplierDues.execute!({}, ctx)).toMatchObject({ status: "all_suppliers", suppliers: [], hint: expect.stringContaining("Nothing is due") });
+  });
+
   it("lists past payments with their dates, so an old one isn't reported as today's", async () => {
     // Live on 28 Nov: "pay kar diya Sharma Traders ko?" got "Haan, 100 rupaye pahunch gaye", the
     // ₹100 of 26 Nov, remembered from the chat, while that day's restock was never ordered.
@@ -620,7 +674,128 @@ describe("paying suppliers", () => {
     expect(out).toMatchObject({ hint: expect.stringContaining("whether to pay ₹5,700") });
   });
 
-  it("makes a Cashfree payment page for a verified supplier, and stops showing the order as due", async () => {
+  it("saves cash already given to a supplier, once, and takes it off what is owed", async () => {
+    const out = await tools.recordSupplierPayment.execute!({ supplierName: "sharma", amount: 500, method: "cash" }, ctx);
+    expect(out).toMatchObject({ status: "recorded", supplier: "Sharma Traders", amount: "₹500", paid: "in cash", shopOwes: "₹5,200", hint: expect.stringContaining("don't offer or ask to pay") });
+    expect(store.entries).toMatchObject([{ kind: "supplier_payment", supplierId: "sup_1", amountPaise: 50000, note: "cash" }]);
+    expect(store.payouts).toEqual([]); // nothing for the Cashfree follow-up checks to look up
+    expect(receiptLines([{ tool: "recordSupplierPayment", output: out as Record<string, unknown> }])).toEqual(["🧾 You gave Sharma Traders ₹500 in cash · you owe ₹5,200"]);
+    expect(await tools.supplierDues.execute!({ supplierName: "Sharma Traders" }, ctx)).toMatchObject({ totalDue: "₹5,200", recentPayments: [{ amount: "₹500", how: "in cash, by the owner" }] });
+
+    // The same message again is asked about, and saved only once the owner has said it is new. Each message has its own tools.
+    tools = createKhataTools(store);
+    const again = { supplierName: "Sharma Traders", amount: 500, method: "cash" as const, confirmedNew: true };
+    const repeat = await tools.recordSupplierPayment.execute!(again, ctx);
+    expect(repeat).toMatchObject({ status: "possible_repeat", supplier: "Sharma Traders", savedMinutesAgo: 0 });
+    const asked = [
+      { role: "user", content: "Sharma Traders ko 500 cash diye" },
+      { role: "tool", content: [{ type: "tool-result", toolCallId: "c1", toolName: "recordSupplierPayment", output: { type: "json", value: repeat } }] },
+      { role: "assistant", content: "Yeh abhi likha tha. Naya hai?" },
+      { role: "user", content: "haan naya hai" },
+    ];
+    tools = createKhataTools(store);
+    expect(await tools.recordSupplierPayment.execute!(again, { toolCallId: "t1", messages: asked, context: {} } as never)).toMatchObject({ status: "recorded", shopOwes: "₹4,700" });
+    expect(store.entries).toHaveLength(2);
+  });
+
+  it("saves once when the model calls it twice for one message", async () => {
+    // Live, the second call made Munshi ask whether the payment it had just saved was a new one.
+    const save = () => tools.recordSupplierPayment.execute!({ supplierName: "Sharma Traders", amount: 500, method: "cash" }, ctx);
+    const both = (await Promise.all([save(), save()])) as Record<string, unknown>[];
+    expect(both.map((r) => r.status)).toEqual(["recorded", "already_saved"]);
+    expect(await save()).toMatchObject({ status: "already_saved", shopOwes: "₹5,200" });
+    expect(store.entries).toHaveLength(1);
+    expect(receiptLines(both.filter((r) => r.status === "recorded").map((output) => ({ tool: "recordSupplierPayment", output })))).toHaveLength(1);
+    // Nor does a retry, which has tools of its own but the first run's result in hand.
+    const retry = { toolCallId: "t2", messages: [{ role: "user", content: "Sharma Traders ko 500 diye" }, { role: "tool", content: [{ type: "tool-result", toolCallId: "t1", toolName: "recordSupplierPayment", output: { type: "json", value: both[0] } }] }], context: {} } as never;
+    expect(await createKhataTools(store).recordSupplierPayment.execute!({ supplierName: "Sharma Traders", amount: 500, method: "cash" }, retry)).toMatchObject({ status: "already_saved" });
+    expect(store.entries).toHaveLength(1);
+    // Another amount in the same message is another payment.
+    expect(await tools.recordSupplierPayment.execute!({ supplierName: "Sharma Traders", amount: 200, method: "upi" }, ctx)).toMatchObject({ status: "recorded", shopOwes: "₹5,000" });
+  });
+
+  it("asks before saving a payment Munshi itself just made", async () => {
+    const paid = { id: "pay_1", supplierId: "sup_1", supplierOrderId: "ST-2", status: "success" as const, amountPaise: 150000, utr: "U1", reason: null, at: new Date(Date.now() - 3 * 3_600_000).toISOString() };
+    store.payouts = [paid];
+    const told = () => tools.recordSupplierPayment.execute!({ supplierName: "Sharma Traders", amount: 1500, method: "cash" }, ctx);
+    expect(await told()).toMatchObject({ status: "possible_repeat", munshiPaidAt: expect.any(String), hint: expect.stringContaining("already counted") });
+    store.payouts = [{ ...paid, status: "failed" }];
+    expect(await told()).toMatchObject({ status: "recorded" });
+  });
+
+  it("closes the payment page that cash has made wrong, so it can't be paid twice", async () => {
+    const page = () => ({ id: "pay_1", supplierId: "sup_1", supplierOrderId: "ST-2", status: "pending" as const, amountPaise: 150000, utr: null, reason: null, paymentUrl: "https://payments-test.cashfree.com/links/x" });
+    store.payouts = [page()];
+    expect(await tools.recordSupplierPayment.execute!({ supplierName: "Sharma Traders", amount: 500, method: "cash" }, ctx)).not.toHaveProperty("closedPaymentPages");
+    expect(store.payouts[0]!.status).toBe("pending");
+    const out = await tools.recordSupplierPayment.execute!({ supplierName: "Sharma Traders", amount: 1500, method: "cash" }, ctx);
+    expect(out).toMatchObject({ status: "recorded", closedPaymentPages: ["₹1,500"], shopOwes: "₹3,700", hint: expect.stringContaining("Munshi closed the payment page") });
+    expect(store.payouts[0]!.status).toBe("failed");
+    // Sarvam didn't always say so, and the owner may still have the page open: the receipt does.
+    expect(receiptLines([{ tool: "recordSupplierPayment", output: out as Record<string, unknown> }])).toEqual(["🧾 You gave Sharma Traders ₹1,500 in cash · you owe ₹3,700 · closed the payment page for ₹1,500"]);
+  });
+
+  it("asks whether it was paid on the page Munshi sent, unless it was cash", async () => {
+    // Paid on the page, it is counted when Cashfree confirms: written down too, it would count twice.
+    store.payouts = [{ id: "pay_1", supplierId: "sup_1", supplierOrderId: "ST-2", status: "pending", amountPaise: 150000, utr: null, reason: null, paymentUrl: "https://payments-test.cashfree.com/links/x" }];
+    const say = (content: string) => {
+      tools = createKhataTools(store);
+      return tools.recordSupplierPayment.execute!({ supplierName: "Sharma Traders", amount: 1500, method: "cash" }, { toolCallId: "t1", messages: [{ role: "user", content }], context: {} } as never);
+    };
+    expect(await say("Sharma Traders ko 1500 de diye")).toMatchObject({ status: "possible_repeat", openPaymentPage: "₹1,500" });
+    expect(await say("paid Sharma Traders 1500 on GPay")).toMatchObject({ status: "possible_repeat" });
+    expect(store.entries).toEqual([]);
+    expect(store.payouts[0]!.status).toBe("pending");
+    expect(await say("Sharma Traders ko 1500 cash de diye")).toMatchObject({ status: "recorded", closedPaymentPages: ["₹1,500"] });
+  });
+
+  it("saves how a supplier was paid as the owner said it, and as cash when they didn't say", async () => {
+    // Real Sarvam: UPI, from Munshi's own question.
+    const paidBy = async (method: "cash" | "upi" | "bank" | "cheque", ...said: string[]) => {
+      const shop = new MemoryStore();
+      shop.suppliers = [{ id: "sup_1", name: "Sharma Traders", aliases: [], account: null, verified: false }];
+      const tools = createKhataTools(shop);
+      const messages = said.map((content, i) => ({ role: i % 2 ? "assistant" : "user", content }));
+      await tools.recordSupplierPayment.execute!({ supplierName: "Sharma Traders", amount: 500, method }, { toolCallId: "t1", messages, context: {} } as never);
+      return shop.entries.map((e) => e.note);
+    };
+    expect(await paidBy("upi", "Sharma Traders ko 500 bhej do", "Sharma Traders ko ₹500 UPI su•••@upi pe jayega. Sharma Traders ko ₹500 bhejun?", "pehle hi de diya")).toEqual(["cash"]);
+    for (const [method, text] of [["upi", "paid Sharma Traders 500 on GPay"], ["upi", "Sharma Traders ko 500 phonepe se diye"], ["upi", "शर्मा ट्रेडर्स को 500 फोन पे से दिए"], ["upi", "ಶರ್ಮಾ ಟ್ರೇಡರ್ಸ್‌ಗೆ 500 ಗೂಗಲ್ ಪೇ ಮಾಡಿದೆ"], ["bank", "Sharma Traders ko 500 bank transfer kiya"], ["cheque", "Sharma Traders ko 500 ka cheque diya"]] as const)
+      expect(await paidBy(method, text), text).toEqual([method]);
+    // Said a message earlier, before Munshi asked how much.
+    expect(await paidBy("upi", "Sharma Traders ko GPay se de diya", "Kitna diya?", "500")).toEqual(["upi"]);
+  });
+
+  it("needs no payout account to save money given, but does need a supplier it knows", async () => {
+    store.suppliers = [];
+    // Known only from its orders: it gets a record with a name, and still nowhere to pay.
+    expect(await tools.recordSupplierPayment.execute!({ supplierName: "wholesaler", amount: 6000, method: "upi" }, ctx)).toMatchObject({
+      status: "recorded",
+      supplier: "Sharma Traders",
+      paid: "by UPI",
+      shopOwes: "₹0",
+      paidBeyondOrders: "₹300",
+    });
+    expect(store.suppliers).toMatchObject([{ name: "Sharma Traders", account: null, verified: false }]);
+    expect(await tools.recordSupplierPayment.execute!({ supplierName: "Bijli office", amount: 800, method: "cash" }, ctx)).toMatchObject({ status: "supplier_not_found" });
+    store.suppliers.push({ id: "sup_2", name: "Gupta Wholesale", aliases: [], account: null, verified: false });
+    store.supplierOrders.push({ ...order("GW-1", 90000), supplier: "Gupta Wholesale" }, order("ST-9", 200000));
+    expect(await tools.recordSupplierPayment.execute!({ amount: 500, method: "cash" }, ctx)).toMatchObject({ status: "ambiguous_supplier", candidates: ["Sharma Traders", "Gupta Wholesale"] });
+    expect(store.entries).toHaveLength(1);
+  });
+
+  it("corrects or removes money given that was told wrong, never what Cashfree paid", async () => {
+    await tools.recordSupplierPayment.execute!({ supplierName: "Sharma Traders", amount: 500, method: "cash" }, ctx);
+    const fixed = await tools.correctEntry.execute!({ kind: "supplier_payment", supplierName: "Sharma Traders", wrongAmount: 500, rightAmount: 400 }, ctx);
+    expect(fixed).toMatchObject({ status: "corrected", entry: "Payment to Sharma Traders", was: "₹500", now: "₹400", shopOwes: "₹5,300" });
+    expect(receiptLines([{ tool: "correctEntry", output: fixed as Record<string, unknown> }])[0]).toContain("₹500 → ₹400");
+    expect(await tools.correctEntry.execute!({ kind: "supplier_payment", supplierName: "Sharma Traders", rightAmount: 0 }, ctx)).toMatchObject({ status: "removed", shopOwes: "₹5,700" });
+    const cashfree = await store.addLedgerEntry({ kind: "supplier_payment", amountPaise: 150000 });
+    Object.assign(cashfree, { supplierId: "sup_1", source: "webhook" });
+    expect(await tools.correctEntry.execute!({ kind: "supplier_payment", supplierName: "Sharma Traders", rightAmount: 0 }, ctx)).toMatchObject({ status: "not_editable" });
+  });
+
+  it("makes a Cashfree payment page for a verified supplier, and stops offering the order to be paid again", async () => {
     const out = await tools.paySupplier.execute!({ supplierName: "Sharma", amount: 4200 }, ctx);
     expect(out).toMatchObject({
       status: "pay_link",
@@ -635,7 +810,7 @@ describe("paying suppliers", () => {
       "💸 Payment page for Sharma Traders ₹4,200 · pay it and Cashfree sends it to UPI su•••@upi",
     ]);
     expect(store.payouts).toEqual([expect.objectContaining({ supplierId: "sup_1", amountPaise: 420000, supplierOrderId: "ST-1" })]);
-    expect(await tools.supplierDues.execute!({ supplierName: "Sharma Traders" }, ctx)).toMatchObject({ totalDue: "₹1,500" });
+    expect(await tools.supplierDues.execute!({ supplierName: "Sharma Traders" }, ctx)).toMatchObject({ totalOwed: "₹5,700", payableNow: "₹1,500" });
   });
 
   it("reports a payment Cashfree finished at once, and one it refused", async () => {

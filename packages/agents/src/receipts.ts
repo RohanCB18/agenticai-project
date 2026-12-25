@@ -68,7 +68,7 @@ export function receiptLines(actions: Action[]): string[] {
       case "addProduct":
         return [`🧾 New product: ${s(output.product)} · ${s(output.stock)}`];
       case "correctEntry": {
-        const owes = output.nowOwes ? ` · owes ${s(output.nowOwes)}${advanceNote(output)}` : "";
+        const owes = output.nowOwes ? ` · owes ${s(output.nowOwes)}${advanceNote(output)}` : output.shopOwes ? ` · you owe ${s(output.shopOwes)}` : "";
         return [
           output.status === "removed"
             ? `🧾 Removed: ${s(output.entry)} ${s(output.was)} (${s(output.recordedOn)})${owes}`
@@ -85,6 +85,8 @@ export function receiptLines(actions: Action[]): string[] {
             ? `💸 Paid ${s(output.supplier)} ${s(output.amount)} to ${s(output.to)} from your Cashfree balance${output.utr ? ` · UTR ${s(output.utr)}` : ""}`
             : `💸 Paying ${s(output.supplier)} ${s(output.amount)} to ${s(output.to)} from your Cashfree balance · started, Munshi will confirm`,
         ];
+      case "recordSupplierPayment":
+        return [`🧾 You gave ${s(output.supplier)} ${s(output.amount)} ${s(output.paid)} · you owe ${s(output.shopOwes)}${output.paidBeyondOrders ? ` (${s(output.paidBeyondOrders)} advance)` : ""}${Array.isArray(output.closedPaymentPages) ? ` · closed the payment page for ${output.closedPaymentPages.join(", ")}` : ""}`];
       case "placeSupplierOrder":
         return [`🚚 Order ${s(output.orderId)} to ${s(output.supplier)}: ${s(output.total)} · delivery ${s(output.deliverySlot)}${output.notSaved ? " · not saved in Munshi" : ""}`];
       case "addCustomer": {

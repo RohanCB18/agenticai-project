@@ -3,7 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { CheckCircle2, ExternalLink, Send } from "lucide-react";
-import { Badge, Card, button } from "@/components/ui/kit";
+import { Card, button } from "@/components/ui/kit";
+import { Waveform } from "@/components/ui/motion";
 import type { MessagingChannel } from "@/lib/channels/types";
 
 type Props = {
@@ -49,16 +50,14 @@ export function ChannelCard({ channel, linkedAs, configured }: Props) {
 
   if (linkedAs) {
     return (
-      <Card className="flex flex-wrap items-center justify-between gap-4 p-5">
-        <div className="flex min-w-0 items-center gap-3">
-          {icon}
-          <div className="min-w-0">
-            <p className="flex items-center gap-2 font-medium">
-              {name} <Badge tone="success" dot>Connected</Badge>
-            </p>
-            <p className="text-sm text-muted">Voice notes and texts from {linkedAs} go into this khata.</p>
-          </div>
-        </div>
+      <Card className="flex flex-wrap items-center gap-3 px-4 py-3.5">
+        <span className={`grid size-11 shrink-0 place-items-center rounded-full text-white ${channel === "telegram" ? "bg-[#1b86b8]" : "bg-[#128c4b]"}`}>
+          <Waveform className="h-[18px]" />
+        </span>
+        <p className="min-w-0 flex-1 leading-tight">
+          <span className="block font-medium">Listening on {name}</span>
+          <span className="block text-sm text-muted">Voice notes and texts from {linkedAs}</span>
+        </p>
         <button onClick={() => call("DELETE")} disabled={pending} className={button({ variant: "ghost", size: "sm" })}>
           Disconnect
         </button>

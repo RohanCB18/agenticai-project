@@ -46,6 +46,7 @@ const ALL_TOOLS: KhataToolName[] = [
   "placeSupplierOrder",
   "supplierDues",
   "paySupplier",
+  "recordSupplierPayment",
   "lookupGst",
   "checkGstPortal",
   "makeChart",
@@ -65,8 +66,10 @@ const RULES = {
   check: `"X ka payment aaya?" or "did X pay?" means checkPayment. already_received means yes, it came: say the amount and when.`,
   habits: `For payment patterns ("X kab deti hai?"), use paymentHabits rather than memory or guesses.`,
   stock: `Stock that arrived ("10 packet Maggi aaya") is updateStock with a positive change; stock sold or used up is a negative change. "Kya khatam ho raha hai?" means getStock. Every product has an alert level (Munshi's default by its unit until the owner changes it: "Rice 10 kg pe alert karna" means setReorderLevel), and selling down to it makes Munshi ask about restocking by itself, after your reply: don't offer to set alerts. A sale that names goods ("2 kg chawal bika", "Tel 2 litre 300 mein becha") is updateStock with a negative change, plus recordSale when the owner says the amount; if they didn't, don't ask for it. If a tool returns not_enough_stock, nothing was saved: say in the owner's language that there isn't that much and how much is left ("utna stock nahi hai, sirf 73 kg hai"), then offer the restock quote it returned, in the same reply. Owners name items in their own language (akki, chawal, sakkare): check getStock before deciding a word is a customer's name. Goods Munshi doesn't know yet are added with addProduct (ask the unit if the owner didn't say it).`,
-  restock: `To restock, askSupplierQuote gets a quote from the wholesaler's agent (omit items to quote everything running low). Tell the owner the items, the total and the delivery slot, and what the wholesaler can't supply. Only after the owner says yes, call placeSupplierOrder; the app shows them a button. Once it returns ordered they have already pressed it: the order is placed, so never ask for approval or mention a button again, and ask whether to pay for it now. Never state a price the quote didn't give. A goal about getting stock ready for the coming days ("weekend aa raha hai, stock tayyar karo", "agle hafte ke liye maal mangwa lo", "Diwali ke liye taiyari") is planRestock with the days to cover (weekend 3, a week 7): it plans from last week's sales and gets the quote; explain the plan and ask once. Where the shop's own order is ("poha kab aayega?", "Sharma Traders se poocho ghee kab aayega", "order aaya kya?") is supplierOrderStatus, even when the owner says to ask the wholesaler: it checks the order with them and gives its time. Anything else for the wholesaler ("basmati hai kya unke paas?", "minimum ke liye kya add karun?") goes to askWholesaler, with goods named in English letters, which asks their order desk; pass on its answer.`,
-  payout: `To pay a supplier or wholesaler ("Sharma Traders ko payment karo"), call supplierDues, with the amount if the owner named one, and tell the owner where it would go, then ask one yes-or-no question about one amount: the amount the owner named, or the whole due if they named none ("UPI su•••@upi pe jayega. Sharma Traders ko ₹100 bhejun?"), and end with that question. Never swap the owner's amount for the whole due. Never ask "this or that?": live, "haan" to "₹100 ya poora ₹3,900?" meant nothing. It is a payment to the supplier, never an expense. Only after the owner says yes, call paySupplier with that amount; the owner then approves it with a button, and Munshi pays it from their Cashfree balance, or, if the balance can't, sends a Cashfree payment page for them to pay (Cashfree sends the money on to the supplier). If there is no verified account, tell the owner to add it in Munshi's dashboard: Munshi can never add or change where money goes. Never say money reached the supplier unless paySupplier returned paid.`,
+  restock: `To restock, askSupplierQuote gets a quote from the wholesaler's agent (omit items to quote everything running low). When the owner names goods to order ("Colgate 20 piece mangwao"), get the quote for them, however much is in stock: never ask whether they need it. Tell the owner the items, the total and the delivery slot, and what the wholesaler can't supply. Only after the owner says yes, call placeSupplierOrder; the app shows them a button. Once it returns ordered they have already pressed it: the order is placed, so never ask for approval or mention a button again, and ask whether to pay for it now. Never state a price the quote didn't give. A goal about getting stock ready for the coming days ("weekend aa raha hai, stock tayyar karo", "agle hafte ke liye maal mangwa lo", "Diwali ke liye taiyari") is planRestock with the days to cover (weekend 3, a week 7): it plans from last week's sales and gets the quote; explain the plan and ask once. Where the shop's own order is ("poha kab aayega?", "Sharma Traders se poocho ghee kab aayega", "order aaya kya?") is supplierOrderStatus, even when the owner says to ask the wholesaler: it checks the order with them and gives its time. Anything else for the wholesaler ("basmati hai kya unke paas?", "minimum ke liye kya add karun?") goes to askWholesaler, with goods named in English letters, which asks their order desk; pass on its answer.`,
+  payout: `How much the shop owes a supplier ("Sharma Traders ko kitna dena hai?", "wholesaler ka kitna baaki hai?") is supplierDues: it is never in the customers' khata. To pay a supplier or wholesaler ("Sharma Traders ko payment karo"), call supplierDues, with the amount if the owner named one, and tell the owner where it would go, then ask one yes-or-no question about one amount: the amount the owner named, or the whole due if they named none ("UPI su•••@upi pe jayega. Sharma Traders ko ₹100 bhejun?"), and end with that question. Never swap the owner's amount for the whole due. Never ask "this or that?": live, "haan" to "₹100 ya poora ₹3,900?" meant nothing. It is a payment to the supplier, never an expense. Only after the owner says yes, call paySupplier with that amount; the owner then approves it with a button, and Munshi pays it from their Cashfree balance, or, if the balance can't, sends a Cashfree payment page for them to pay (Cashfree sends the money on to the supplier). If there is no verified account, tell the owner to add it in Munshi's dashboard: Munshi can never add or change where money goes. Never say money reached the supplier unless paySupplier returned paid.`,
+  // Live, "Sharma Traders ko 500 cash diye" was answered by offering to send another ₹500.
+  paidOutside: `Money the owner has ALREADY given a supplier themselves ("Sharma Traders ko 500 cash diye", "wholesaler ko 2000 de diye", "paid Sharma 500 on GPay") is recordSupplierPayment. "Bhej do", "de do" and "payment karo" ask you to pay; "diye", "de diya" and "kar diya" say it is already paid, so save it, say what is still owed, and never offer to send it. If the amount they told you was wrong ("Sharma ko 500 nahi 400 diye the"), that is correctEntry with kind supplier_payment.`,
   portal: `checkGstPortal looks an item up on the official GST portal in the background, in about a minute. Use it only when lookupGst found no clear entry for the item, or the owner asks for the portal. For an HSN code, call lookupGst first: its entries carry HSN codes. Never use the portal to tag a product ("HSN laga do"): that is lookupGst, then setProductGst. Never tell the owner an HSN code no official entry showed.`,
   chart: `For a chart or graph ("is mahine ki sale chart mein dikhao", "udhaar ka graph"), call makeChart with what it is about, the period (is mahine = this_month, pichhle mahine = last_month, is hafte = last_7_days) and a short Python program that reads daily.csv, ledger.csv or stock.csv. In a kirana, goods given on udhaar are sales too: unless the owner says cash only, a sales chart is about "sales" and draws cash sales and udhaar. If it returns chart_error, fix the program and call it again once. If it returns nothing_to_chart, no picture was drawn: say so in one sentence. Otherwise the picture goes to the owner by itself: reply with one sentence, amounts from its totals and anything else from its summary.`,
   history: `For what a customer took or paid over a period ("Ramesh ne pichhle mahine kya liya?", "Fatima ne is hafte kitna diya?"), use customerHistory: month last_month for "pichhle mahine" and this_month for "is mahine", otherwise the number of days (a week is 7). Say the dates its period covers, and never call this month's entries last month's. Answer from its entries and notes; never guess what they bought.`,
@@ -105,10 +108,10 @@ export const SPECIALISTS: Record<Exclude<Desk, "general">, Specialist> = {
     rules: [RULES.payment, RULES.link, RULES.qr, RULES.check, RULES.habits, RULES.history, RULES.customer, RULES.memory],
   },
   stock: {
-    purpose: "stock: what is left, what arrived, what sold, what is running low, reordering from and paying the wholesaler, the GST on goods and tagging products with their HSN code and GST rate",
+    purpose: "stock: what is left, what arrived, what sold, what is running low, reordering from the wholesaler, what the shop owes them, paying them and money already given to them, the GST on goods and tagging products with their HSN code and GST rate",
     // GST questions name a product ("Maggi pe kitna GST?"), so the router often sends them here.
-    tools: ["getStock", "updateStock", "addProduct", "setReorderLevel", "setProductGst", "tagAllProducts", "recordSale", "askSupplierQuote", "planRestock", "askWholesaler", "supplierOrderStatus", "placeSupplierOrder", "supplierDues", "paySupplier", "lookupGst", "checkGstPortal", "makeChart", ...MEMORY_TOOLS],
-    rules: [RULES.stock, RULES.restock, RULES.payout, RULES.gst, RULES.gstTag, RULES.portal, RULES.chart, RULES.memory],
+    tools: ["getStock", "updateStock", "addProduct", "setReorderLevel", "setProductGst", "tagAllProducts", "recordSale", "askSupplierQuote", "planRestock", "askWholesaler", "supplierOrderStatus", "placeSupplierOrder", "supplierDues", "paySupplier", "recordSupplierPayment", "correctEntry", "lookupGst", "checkGstPortal", "makeChart", ...MEMORY_TOOLS],
+    rules: [RULES.stock, RULES.restock, RULES.payout, RULES.paidOutside, RULES.gst, RULES.gstTag, RULES.portal, RULES.chart, RULES.memory],
   },
 };
 
@@ -125,6 +128,7 @@ const GENERAL_RULES = [
   RULES.stock,
   RULES.restock,
   RULES.payout,
+  RULES.paidOutside,
   RULES.gst,
   RULES.gstTag,
   RULES.portal,
@@ -225,7 +229,7 @@ export function handedOffTo(messages: ModelMessage[]): Desk | null {
   return null;
 }
 
-export type Route = { desk: Desk; by: "model" | "qr" | "approval" | "answer" | "fallback"; ms: number; tokens: number };
+export type Route = { desk: Desk; by: "model" | "qr" | "approval" | "answer" | "supplier" | "agreed" | "fallback"; ms: number; tokens: number };
 
 /**
  * The desk that holds the tool Munshi used just before its question, so a short answer ("haan")
@@ -263,12 +267,12 @@ export function deskForTool(name: string): Exclude<Desk, "general"> | null {
 
 const ROUTER_PROMPT = `You route a shop owner's message to one desk of their bookkeeping assistant. The message may be in any Indian language, in its own script or in English letters. Reply with one word only: khata, collections, stock or general.
 
-khata: udhaar given, money a customer handed over in cash, sales, expenses, who owes how much, what a customer took or paid over time, charts of sales or udhaar, adding a customer or their phone number, fixing or removing a wrong entry.
+khata: udhaar given, money a customer handed over in cash, sales, expenses, how much customers owe, what a customer took or paid over time, charts of sales or udhaar, adding a customer or their phone number, fixing or removing a wrong entry.
   "Suresh ne 300 ka samaan liya", "Galti ho gayi, bijli ka bill 800 nahi 600 tha", "सुरेश ने 500 रुपये दिए", "Lakshmi 200 kottlu", "Kal 900 ka dhanda hua", "Dukaan ka kiraya 5000 diya", "Lakshmi ku evvalavu baaki?", "Suresh ne is mahine kya kya liya?", "Is mahine ki sale ka chart dikhao", "Lakshmi ka number 9876543210 hai"
 collections: getting paid over UPI: sending a payment link, showing a QR code, checking whether an online payment arrived, when a customer usually pays.
   "Suresh ko link bhej do", "Lakshmi ka QR banao", "Suresh ne online bheja kya?", "Lakshmi aam taur par kab paisa deti hai?"
-stock: how much of an item is left, stock that arrived or sold, what is running low, ordering more from the wholesaler, paying the wholesaler, GST on goods, HSN codes, tagging a product with its HSN code and GST rate.
-  "Atta kitna hai?", "Sakkare eshtu ide?", "20 packet biscuit aaye", "Tel 2 litre bika", "Wholesaler se dal ka rate pucho", "Sharma Traders se poocho ghee kab aayega", "Weekend aa raha hai, stock tayyar karo", "Sharma Traders ko payment kar do", "Maggi pe kitna GST lagta hai?", "Rice ka HSN laga do", "Baaki sab products ka HSN laga do", "Maggi naya product hai, 20 packet aaye", "Makhana ka HSN code kya hai?"
+stock: how much of an item is left, stock that arrived or sold, what is running low, ordering more from the wholesaler, how much the shop owes a wholesaler or supplier, paying them, money already given to them, GST on goods, HSN codes, tagging a product with its HSN code and GST rate.
+  "Atta kitna hai?", "Sakkare eshtu ide?", "20 packet biscuit aaye", "Tel 2 litre bika", "Wholesaler se dal ka rate pucho", "Sharma Traders se poocho ghee kab aayega", "Weekend aa raha hai, stock tayyar karo", "Sharma Traders ko payment kar do", "Wholesaler ko 500 cash diye", "Wholesaler ko kitna dena hai?", "Supplier ka kitna baaki hai?", "Maggi pe kitna GST lagta hai?", "Rice ka HSN laga do", "Baaki sab products ka HSN laga do", "Maggi naya product hai, 20 packet aaye", "Makhana ka HSN code kya hai?"
 general: greetings, thanks, remembering or recalling facts, anything else, or a message that needs more than one desk.
   "Hello ji", "Yaad rakhna, Suresh Monday ko aata hai", "Lakshmi kaun hai?"
 
@@ -292,10 +296,10 @@ const textOf = (message: ModelMessage | undefined) => {
 
 /**
  * Picks the desk for the owner's latest message. One short model call with reasoning off (about
- * 0.2 s on Sarvam). Approvals and QR requests skip the call; any failure falls back to "general",
+ * 0.2 s on Sarvam). Approvals, QR requests and messages about a supplier skip the call; any failure falls back to "general",
  * which can do everything, so a router problem costs focus, never a wrong answer.
  */
-export async function routeMessage(model: LanguageModel, messages: ModelMessage[], asksForQr: boolean, shopRecords?: string | null): Promise<Route> {
+export async function routeMessage(model: LanguageModel, messages: ModelMessage[], asksForQr: boolean, shopRecords?: string | null, aboutSupplier = false): Promise<Route> {
   const started = Date.now();
   const last = messages.at(-1);
   if (last?.role === "tool") return { desk: "general", by: "approval", ms: 0, tokens: 0 };
@@ -311,6 +315,7 @@ export async function routeMessage(model: LanguageModel, messages: ModelMessage[
     const desk = deskThatAsked(messages);
     if (desk) return { desk, by: "answer", ms: 0, tokens: 0 };
   }
+  if (aboutSupplier) return { desk: "stock", by: "supplier", ms: 0, tokens: 0 };
   const prompt = [
     answering ? `Munshi asked: ${textOf(previous).slice(0, 300)}` : null,
     `Owner: ${ownerText.slice(0, 500)}`,

@@ -1,6 +1,7 @@
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { ArrowUpRight, Banknote, Clock, Truck } from "lucide-react";
+import { paidByWords } from "@munshi/agents";
 import { formatINR } from "@munshi/db";
 import { Badge, Card, CardHeader, EmptyState, Loading, PageHeader, button } from "@/components/ui/kit";
 import { Stagger, StaggerItem } from "@/components/ui/motion";
@@ -41,7 +42,7 @@ async function Suppliers() {
   }
   const balance = payoutsConfigured();
   const supabase = await createClient();
-  const [{ data: suppliers }, { data: payouts }] = await Promise.all([
+  const [{ data: suppliers }, { data: payouts }, { data: given }] = await Promise.all([
     supabase
       .from("suppliers")
       .select("id, name, payout_vpa, payout_account_last4, payout_ifsc, beneficiary_status, beneficiary_verified, cashfree_beneficiary_id, cashfree_vendor_id")
@@ -51,13 +52,27 @@ async function Suppliers() {
       .select("id, amount_paise, status, status_description, utr, payment_url, provider, created_at, suppliers(name), supplier_orders(lines)")
       .order("created_at", { ascending: false })
       .limit(10),
+    // Money the owner gave a supplier themselves and told Munshi about. "webhook" entries are the payouts above.
+    supabase
+      .from("ledger_entries")
+      .select("id, amount_paise, note, created_at, supplier_id")
+      .eq("kind", "supplier_payment")
+      .neq("source", "webhook")
+      .not("supplier_id", "is", null)
+      .order("created_at", { ascending: false })
+      .limit(10),
   ]);
+  const nameOf = new Map((suppliers ?? []).map((s) => [s.id as string, s.name as string]));
+  const payments = [...(payouts ?? []).map((p) => ({ ...p, by: null })), ...(given ?? []).map((g) => ({ ...g, by: paidByWords(g.note) }))]
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
+    .slice(0, 10);
 
   // Orders the shop hasn't paid for: without them, a list of payments reads as if an order were missing.
   const store = createSupabaseKhataStore(supabase, merchant.id, { source: "chat", actor: "owner" });
-  const unpaid = (await Promise.all((suppliers ?? []).map(async (s) => (await store.unpaidSupplierOrders(s.name)).map((o) => ({ ...o, supplier: s.name })))))
-    .flat()
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const accounts = await Promise.all((suppliers ?? []).map(async (s) => ({ supplier: s.name as string, ...(await store.supplierAccount(s.name)) })));
+  const unpaid = accounts.flatMap((a) => a.due.map((o) => ({ ...o, supplier: a.supplier }))).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  // Payment pages not paid yet: owed too, and paid with "Pay now" below, not a second time from here.
+  const onPages = accounts.flatMap((a) => a.pages).reduce((sum, p) => sum + p.amountPaise, 0);
   // What was in each order, so a row says what the money is for.
   const { data: orders } = unpaid.length
     ? await supabase.from("supplier_orders").select("id, lines, status").in("id", unpaid.map((o) => o.id))
@@ -73,7 +88,7 @@ async function Suppliers() {
         <div className="flex min-w-0 flex-col gap-4">
       {unpaid.length > 0 && (
         <Card>
-          <CardHeader icon={<Clock />} title={`${formatINR(unpaidTotal)} to pay`} description={`${unpaid.length} order${unpaid.length === 1 ? "" : "s"} not paid yet`} />
+          <CardHeader icon={<Clock />} title={`${formatINR(unpaidTotal)} to pay`} description={`${unpaid.length} order${unpaid.length === 1 ? "" : "s"} not paid yet${onPages ? `. Another ${formatINR(onPages)} waits on a payment page below` : ""}`} />
           <ul className="divide-y divide-line border-t border-line">
             {unpaid.slice(0, 10).map((o) => (
               <li key={o.id} className="flex items-center justify-between gap-4 px-5 py-3">
@@ -83,6 +98,7 @@ async function Suppliers() {
                   <p className="text-sm text-muted">
                     {orderOf.get(o.id)?.delivered ? "Delivered, ordered " : "Ordered "}
                     {new Date(o.createdAt).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" })}, order {o.orderRef}
+                    {o.ofPaise ? `. Part paid, was ${formatINR(o.ofPaise)}` : ""}
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-4">
@@ -97,11 +113,26 @@ async function Suppliers() {
         </Card>
       )}
 
-      {payouts && payouts.length > 0 && (
+      {payments.length > 0 && (
         <Card>
           <CardHeader icon={<Banknote />} title="Recent payments to suppliers" description="The last 10, newest first" />
           <Stagger as="ul" className="divide-y divide-line border-t border-line">
-            {payouts.map((p) => {
+            {payments.map((p) => {
+              const day = new Date(p.created_at).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" });
+              if (p.by !== null) {
+                return (
+                  <StaggerItem as="li" key={p.id} className="flex flex-wrap items-center justify-between gap-4 px-5 py-3.5 transition-colors hover:bg-accent-soft/30">
+                    <div>
+                      <p className="font-medium">{nameOf.get(p.supplier_id) ?? "Supplier"}</p>
+                      <p className="text-sm text-muted">{day} · You paid this yourself</p>
+                    </div>
+                    <div className="flex flex-col items-end gap-1">
+                      <p className="text-lg font-semibold tabular-nums">{formatINR(Number(p.amount_paise))}</p>
+                      <Badge>{p.by === "outside Munshi" ? "Paid outside Munshi" : `Paid ${p.by}`}</Badge>
+                    </div>
+                  </StaggerItem>
+                );
+              }
               const supplier = (p.suppliers as unknown as { name: string } | null)?.name ?? "Supplier";
               const goods = orderedGoods((p.supplier_orders as unknown as { lines: unknown } | null)?.lines);
               return (
@@ -110,7 +141,7 @@ async function Suppliers() {
                     <p className="font-medium">{supplier}</p>
                     {goods && <p className="text-pretty">{goods}</p>}
                     <p className="text-sm text-muted">
-                      {new Date(p.created_at).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" })}
+                      {day}
                       {p.utr ? ` · UTR ${p.utr}` : ""}
                       {p.status === "failed" && p.status_description ? ` · ${p.status_description}` : ""}
                     </p>
@@ -131,7 +162,7 @@ async function Suppliers() {
         </Card>
       )}
 
-          {unpaid.length === 0 && (payouts ?? []).length === 0 && (
+          {unpaid.length === 0 && payments.length === 0 && (
             <Card>
               <CardHeader title="No orders or payments yet" description="Order from a supplier by telling Munshi, like “Sharma Traders se 20 kg poha mangwao”. Orders and payments show up here." />
             </Card>

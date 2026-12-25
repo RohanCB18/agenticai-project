@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import type { KhataUIMessage } from "@munshi/agents";
 import { completedActionsInParts, receiptLines } from "@munshi/agents/receipts";
 import { button } from "@/components/ui/kit";
+import { rupees } from "@/lib/counter-bill";
 
 type Part = Extract<KhataUIMessage["parts"][number], { type: `tool-${string}` }>;
 type Decide = (response: { id: string; approved: boolean; reason?: string }) => void;
@@ -38,6 +39,7 @@ const LABELS: Record<string, string> = {
   makeChart: "Chart",
   checkGstPortal: "GST portal",
   paySupplier: "Supplier payment",
+  recordSupplierPayment: "Money given to a supplier",
   updateCustomer: "Customer details",
   customerHistory: "Khata history",
   lookupGst: "GST (official rates)",
@@ -88,7 +90,7 @@ export function ToolPart({ part, onDecision }: { part: Part; onDecision: Decide 
       <div className="relative flex max-w-sm animate-rise flex-col gap-3 overflow-hidden rounded-2xl border border-accent/40 bg-surface p-4 shadow-lift ring-4 ring-accent/10">
         <p className="flex items-center gap-2 text-sm font-semibold text-accent"><span className="size-2 animate-pulse rounded-full bg-accent" />Needs your OK</p>
         <p>
-          Pay <strong>{input.supplierName}</strong> <strong>₹{input.amount?.toLocaleString("en-IN")}</strong> from your Cashfree balance? If the balance can&apos;t pay, you get a
+          Pay <strong>{input.supplierName}</strong> <strong>{rupees(Math.round((input.amount ?? 0) * 100))}</strong> from your Cashfree balance? If the balance can&apos;t pay, you get a
           Cashfree payment page instead.
         </p>
         <div className="flex gap-2">
@@ -114,7 +116,7 @@ export function ToolPart({ part, onDecision }: { part: Part; onDecision: Decide 
         <p>
           Send <strong>{input.customerName}</strong> a UPI link for{" "}
           {/* The amount the server worked out (the full balance when none was said), not the model's words. */}
-          <strong>{part.approval.requestReason ?? (input.amount ? `₹${input.amount.toLocaleString("en-IN")}` : "their full balance")}</strong>?
+          <strong>{part.approval.requestReason ?? (input.amount ? rupees(Math.round(input.amount * 100)) : "their full balance")}</strong>?
         </p>
         <div className="flex gap-2">
           <button onClick={() => onDecision({ id: part.approval.id, approved: true })} className={button({ className: "flex-1" })}>
@@ -382,18 +384,32 @@ function output(name: string, out: Record<string, unknown>): ReactNode {
   if (name === "makeChart" && out.status === "nothing_to_chart") return <p className="text-muted">Nothing to draw: {String(out.summary)}</p>;
 
   if (name === "supplierDues" && out.status === "dues") {
-    const orders = (out.unpaidOrders ?? []) as { orderId: string; amount: string; date: string }[];
+    const orders = (out.unpaidOrders ?? []) as { orderId: string; amount: string; partPaid?: string; goods?: string; date: string }[];
+    const pages = (out.waitingOnPaymentPage ?? []) as { amount: string; goods?: string }[];
     return (
       <div className="flex flex-col gap-1">
         {orders.map((o) => (
           <div key={o.orderId} className="flex justify-between gap-6">
             <span>
-              {o.orderId} <span className="text-muted">· {o.date}</span>
+              {o.goods ?? o.orderId}{" "}
+              <span className="text-muted">
+                <span className="whitespace-nowrap">{o.date}</span>
+                {o.partPaid ? `, ${o.partPaid}` : ""}
+              </span>
             </span>
             <span className="font-mono tabular-nums">{o.amount}</span>
           </div>
         ))}
-        <p className="mt-1 border-t border-line pt-1 font-medium">Due {String(out.totalDue)}</p>
+        {out.moreUnpaidOrders ? <p className="text-muted">and {String(out.moreUnpaidOrders)} more orders</p> : null}
+        {pages.map((p, i) => (
+          <div key={`page-${i}`} className="flex justify-between gap-6">
+            <span>
+              {p.goods ?? "Payment"} <span className="text-muted">payment page sent, not paid yet</span>
+            </span>
+            <span className="font-mono tabular-nums">{p.amount}</span>
+          </div>
+        ))}
+        <p className="mt-1 border-t border-line pt-1 font-medium">Due {String(out.totalOwed ?? out.totalDue)}</p>
         <p className="text-muted">Pays to {String(out.payTo)}</p>
       </div>
     );

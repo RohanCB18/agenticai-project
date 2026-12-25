@@ -66,8 +66,18 @@ export function describeActivity(row: AuditRow, customerName: (id: unknown) => s
         meta: text(d.status) ? `Status: ${String(d.status).toLowerCase()}` : undefined,
       });
     }
+    case "supplier_payment_recorded":
+      return say(`noted ${rupees(d.amountPaise)} you gave a supplier`, "money", { meta: [text(d.supplier) ? `to ${d.supplier}` : undefined, text(d.paidBy)].filter(Boolean).join(", ") || undefined });
     case "supplier_order_placed":
       return say(`ordered ${rupees(d.totalPaise)} of stock`, "truck", { meta: text(d.supplier) ? `from ${d.supplier}` : undefined, detail: text(d.orderId) ? `Order ${d.orderId}` : undefined });
+    case "restock_advice": {
+      const reasons = [...(Array.isArray(d.order) ? d.order : []), ...(Array.isArray(d.left) ? d.left : [])].filter((r): r is string => typeof r === "string");
+      const looked = Array.isArray(d.looked) ? d.looked.filter((l): l is string => typeof l === "string" && l !== "quote") : [];
+      return say(d.decision === "order" ? `worked out a restock of ${rupees(d.totalPaise)}` : "looked into low stock and chose to wait", "spark", {
+        meta: looked.length ? `Checked ${looked.join(", ")}` : undefined,
+        detail: reasons.join(" · ") || undefined,
+      });
+    }
     case "restock_ordered":
       return say(`placed your approved restock of ${rupees(d.totalPaise)}`, "truck", { detail: text(d.orderId) ? `Order ${d.orderId}` : undefined });
     case "supplier_delivery": {

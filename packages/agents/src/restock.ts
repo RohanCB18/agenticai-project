@@ -1,11 +1,13 @@
+import type { RestockAdvice } from "./restock-agent";
 import type { Product } from "./store";
 import { askFor, type QuoteRequestItem, quoteLines, type SupplierOrder, type SupplierQuote } from "./supplier";
 
 // Restocking on Munshi's own initiative. When a sale takes something to its alert level, Munshi
 // asks once, with the wholesaler's signed quote, and one "haan" (tapped, typed or said) orders
 // exactly that quote and pays the supplier from the shop's Cashfree balance (or, when the balance
-// can't, sends a page to pay). Plain code decides what is low and how much to order; the
-// wholesaler decides the price.
+// can't, sends a page to pay). Plain code decides what is low. The restock agent (restock-agent.ts)
+// decides what to order and why; the fixed rule here, "top up to twice the alert level", is its
+// backup. The wholesaler decides the price.
 
 // Every product has an alert level from the start, so the owner never has to ask for one: by its
 // unit, roughly what a kirana sells in a few days, so there is time for the wholesaler's next
@@ -82,6 +84,17 @@ const possessive = (name: string) => (/s$/i.test(name.trim()) ? `${name}'` : `${
 /** Where the supplier is paid (their masked account) and whether it comes from the Cashfree balance or a page the owner pays. */
 export type RestockPayee = { to: string; fromBalance: boolean };
 
+const alertAt = (p: Product) => (p.reorderLevel === null ? "" : ` (alert at ${amountOf(p.reorderLevel, p.unit)}${p.alertIsDefault ? ", Munshi's default" : ""})`);
+const stockLeft = (p: Product) => `${p.name} ${amountOf(p.stockQty, p.unit)} left${alertAt(p)}`;
+
+/** The last line of an ask: what pressing the button does with the owner's money. */
+function whatHaanDoes(quote: SupplierQuote, pay: RestockPayee | null) {
+  if (!pay) return `Haan: Munshi places this order, to pay on delivery. To pay through Munshi, add ${possessive(quote.supplier)} account on the Suppliers page.`;
+  return pay.fromBalance
+    ? `Haan: Munshi places this order and pays ${quote.supplier} ${quote.total} from your Cashfree balance (to ${pay.to}). If the balance can't, you get a Cashfree page to pay instead.`
+    : `Haan: Munshi places this order and sends you a Cashfree page to pay ${quote.supplier} ${quote.total} (it goes to ${pay.to}).`;
+}
+
 /**
  * The message that asks the owner. `canOrder` says whether there is a quote one "haan" can order:
  * there isn't when no wholesaler is connected, it can't supply anything, or the total is under its
@@ -95,12 +108,10 @@ export function restockAlert(
   /** Added to reach the wholesaler's minimum order: what runs low next. */
   added: Product[] = [],
 ): { text: string; canOrder: boolean } {
-  const alertAt = (p: Product) => (p.reorderLevel === null ? "" : ` (alert at ${amountOf(p.reorderLevel, p.unit)}${p.alertIsDefault ? ", Munshi's default" : ""})`);
-  const stock = (p: Product) => `${p.name} ${amountOf(p.stockQty, p.unit)} left${alertAt(p)}`;
-  const running = `📦 Running low: ${low.map(stock).join(", ")}.`;
+  const running = `📦 Running low: ${low.map(stockLeft).join(", ")}.`;
   const filled =
     quote && added.length
-      ? `${possessive(quote.supplier)} minimum order is ${quote.minimumOrder}, so I added what runs low next: ${added.map(stock).join(", ")}.`
+      ? `${possessive(quote.supplier)} minimum order is ${quote.minimumOrder}, so I added what runs low next: ${added.map(stockLeft).join(", ")}.`
       : null;
   const head = filled ? `${running}\n${filled}` : running;
   if (!quote) return { text: `${head}\n\n${problem ?? "No wholesaler is connected to Munshi to order from."}`, canOrder: false };
@@ -114,12 +125,38 @@ export function restockAlert(
     const short = `Orders start at ${quote.minimumOrder}, so this can't be ordered alone. Add more, like "Sharma Traders se 25 kg chawal bhi mangwao".`;
     return { text: [head, "", ...offer, cant, "", short].filter((line) => line !== null).join("\n"), canOrder: false };
   }
-  const ask = !pay
-    ? `Haan: Munshi places this order, to pay on delivery. To pay through Munshi, add ${possessive(quote.supplier)} account on the Suppliers page.`
-    : pay.fromBalance
-      ? `Haan: Munshi places this order and pays ${quote.supplier} ${quote.total} from your Cashfree balance (to ${pay.to}). If the balance can't, you get a Cashfree page to pay instead.`
-      : `Haan: Munshi places this order and sends you a Cashfree page to pay ${quote.supplier} ${quote.total} (it goes to ${pay.to}).`;
-  return { text: [head, "", ...offer, cant, "", ask].filter((line) => line !== null).join("\n"), canOrder: true };
+  return { text: [head, "", ...offer, cant, "", whatHaanDoes(quote, pay)].filter((line) => line !== null).join("\n"), canOrder: true };
+}
+
+/**
+ * What the restock agent decided, as the owner reads it. The stock, quantities and prices are from
+ * the shop's records and the wholesaler's quote; only the reason after each product is the agent's.
+ */
+export function restockAdviceText(low: Product[], advice: RestockAdvice, pay: RestockPayee | null): string {
+  const running = `📦 Running low: ${low.map(stockLeft).join(", ")}.`;
+  const leaving = advice.left.map((l) => `• ${l.product.name}: ${l.why}`);
+  if (advice.action === "wait" || !advice.quote) {
+    const first = advice.left[0]?.product;
+    const anyway = first ? `To order anyway, say "${first.name} ${amountOf(topUpItem(first).quantity, first.unit)} mangwao".` : null;
+    return [running, "", "🧠 I looked into it, and I'd wait for now:", ...leaving, "", anyway].filter((line) => line !== null).join("\n");
+  }
+  const { quote } = advice;
+  const lineFor = (p: Product) => quote.lines.find((l) => (l.requested ?? l.item).trim().toLowerCase() === p.name.trim().toLowerCase());
+  const ordering = advice.order.map(({ product, why }) => {
+    const line = lineFor(product);
+    return `• ${product.name}: ${line ? `${amountOf(line.quantity, line.unit)}, ${line.amount}` : ""}\n   ${why}`;
+  });
+  return [
+    running,
+    "",
+    `🧠 I looked into it. From ${quote.supplier} I'd order:`,
+    ...ordering,
+    ...(leaving.length ? ["", "Not ordering:", ...leaving] : []),
+    "",
+    `Total ${quote.total}${quote.discount ? `, with ${quote.discount} discount` : ""} · delivery ${quote.deliverySlot}`,
+    "",
+    whatHaanDoes(quote, pay),
+  ].join("\n");
 }
 
 /** How paying for a restock order went. */

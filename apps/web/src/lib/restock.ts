@@ -6,9 +6,12 @@ import {
   paiseOf,
   type Product,
   readQuote,
+  type RestockAdvice,
+  restockAdviceText,
   restockAlert,
   restockItems,
   restockOrdered,
+  runRestockAgent,
   type Supplier,
   type SupplierAgent,
   type SupplierOrder,
@@ -22,7 +25,10 @@ import type { ApprovalLabels, LinkButton, MessagingChannel } from "@/lib/channel
 import { whatsappSender } from "@/lib/channels/whatsapp";
 import { payoutsConfigured } from "@/lib/cashfree-payouts";
 import { createSupabaseKhataStore } from "@/lib/khata-store";
+import { recallNote } from "@/lib/memory";
+import { configuredModel, modelConfigured } from "@/lib/model";
 import { configuredSupplier } from "@/lib/supplier";
+import { flushTraces, traced } from "@/lib/telemetry";
 
 // Restocking on Munshi's own initiative, end to end. When something falls to the alert level the
 // owner set, Munshi asks once on their chat app with the wholesaler's signed quote; one "haan"
@@ -31,11 +37,46 @@ import { configuredSupplier } from "@/lib/supplier";
 // product only after 3 days, so a low item doesn't nag after every message, or sooner once stock
 // has come in for it and it runs low again.
 //
+// What to order is worked out by the restock agent (packages/agents/src/restock-agent.ts), in the
+// background (workflows/restock-agent.ts) since it takes longer than a chat turn has. While it
+// thinks, a "hold" keeps the next sale from starting it again. When it can't decide, the fixed
+// rule (askToRestock) asks instead, so the owner always hears.
+//
 // Each ask is a row in `approvals` (action purchase_order, payload.kind "restock"): pending until
 // the owner taps, then executed, rejected, failed or expired, like the other approvals.
 
 export const RESTOCK_APPROVAL_PREFIX = "rst-";
-const ASK_AGAIN_AFTER_MS = 3 * 24 * 60 * 60_000;
+const DAY_MS = 24 * 60 * 60_000;
+const ASK_AGAIN_AFTER_MS = 3 * DAY_MS;
+/** "I'd wait for now" is looked at again after a day: a big sale can change it. */
+const WAIT_AGAIN_AFTER_MS = DAY_MS;
+/** A hold older than this belongs to a run that died: it no longer keeps anything from being asked. */
+const HOLD_MS = 10 * 60_000;
+/** Time for the agent to think, well inside one background step. */
+const AGENT_BUDGET_MS = 120_000;
+
+/** What a restock row in `approvals` carries. */
+export type RestockPayload = {
+  kind?: string;
+  productIds?: string[];
+  quoteId?: string | null;
+  quoteExpired?: boolean;
+  /** The agent is still working out what to order. */
+  holding?: boolean;
+  /** The agent decided to wait. */
+  waited?: boolean;
+};
+
+/** Whether an earlier ask still speaks for its products, so they aren't asked about again. */
+export function stillCounts(payload: RestockPayload, at: Date, now: Date): boolean {
+  if (payload.kind !== "restock" || payload.quoteExpired) return false;
+  const age = now.getTime() - at.getTime();
+  if (payload.holding) return age < HOLD_MS;
+  if (payload.waited) return age < WAIT_AGAIN_AFTER_MS;
+  return true;
+}
+
+export type NewAsk = { productIds: string[]; quoteId: string | null; totalPaise: number | null; summary: string; expiresAt: Date; offered: boolean; waited?: boolean };
 
 export type RestockRequest = { id: string; quoteId: string | null; expiresAt: string };
 
@@ -43,7 +84,17 @@ export type RestockRequest = { id: string; quoteId: string | null; expiresAt: st
 export interface RestockBook {
   /** Products asked about since then, except on a quote that ran out before the owner answered. */
   askedSince(since: Date): Promise<Set<string>>;
-  open(request: { productIds: string[]; quoteId: string | null; totalPaise: number | null; summary: string; expiresAt: Date; offered: boolean }): Promise<string>;
+  open(request: NewAsk): Promise<string>;
+  /** Keeps these products from being asked about while the agent works out what to order. */
+  hold(productIds: string[]): Promise<string>;
+  /** The products a hold is for. Null once it was settled or let go. */
+  held(id: string): Promise<Set<string> | null>;
+  /** Turns a hold into the ask. False when that was done already (a background step that ran twice). */
+  settle(id: string, request: NewAsk): Promise<boolean>;
+  /** Products the owner was told, since then, that Munshi would wait on. */
+  waitingSince(since: Date): Promise<Set<string>>;
+  /** The latest asks and what became of them, newest first. */
+  answers(limit: number): Promise<{ at: Date; productIds: string[]; status: string }[]>;
   /** The ask, if it is still waiting for the owner. */
   pending(id: string): Promise<RestockRequest | null>;
   /** Waiting → approved. False when it was answered already (a double tap). */
@@ -114,13 +165,9 @@ export async function fillToMinimum(
  * can be ordered. An order under the wholesaler's minimum is filled with what runs low next.
  * "none" when there is nothing new to ask or nowhere to ask it.
  */
-export async function askToRestock({ store, book, chats, supplier, shopName, fromBalance = false, now = new Date() }: RestockDeps): Promise<"none" | "asked" | "told"> {
+export async function askToRestock({ store, book, chats, supplier, shopName, fromBalance = false, now = new Date() }: RestockDeps, holdId?: string): Promise<"none" | "asked" | "told"> {
   if (chats.count === 0) return "none";
-  const products = await store.listProducts();
-  const low = lowProducts(products);
-  if (low.length === 0) return "none";
-  const asked = await book.askedSince(new Date(now.getTime() - ASK_AGAIN_AFTER_MS));
-  const fresh = low.filter((p) => !asked.has(p.id));
+  const { fresh, products } = await newlyLow({ store, book, now }, holdId);
   if (fresh.length === 0) return "none";
 
   let quote: SupplierQuote | null = null;
@@ -137,14 +184,15 @@ export async function askToRestock({ store, book, chats, supplier, shopName, fro
   }
   const payee = quote ? await payeeFor(store, quote.supplier) : undefined;
   const { text, canOrder } = restockAlert(fresh, quote, payee ? { to: payee.account!, fromBalance } : null, problem, added);
-  const id = await book.open({
+  const id = await keepAsk(book, holdId, {
     productIds: fresh.map((p) => p.id),
     quoteId: canOrder ? quote!.quoteId! : null,
     totalPaise: canOrder ? quote!.totalPaise : null,
     summary: canOrder ? `Restock from ${quote!.supplier}: ${quote!.total}` : `Running low: ${fresh.map((p) => p.name).join(", ")}`,
-    expiresAt: quote?.validUntil ? new Date(quote.validUntil) : new Date(now.getTime() + 24 * 60 * 60_000),
+    expiresAt: quote?.validUntil ? new Date(quote.validUntil) : new Date(now.getTime() + DAY_MS),
     offered: canOrder,
   });
+  if (!id) return "none";
   const filledWith = added.length ? `, filled to the minimum with ${added.map((p) => p.name).join(", ")}` : "";
   console.info(`[munshi] restock ask ${id}: ${fresh.length} low, ${canOrder ? `quote ${quote!.total}${filledWith}` : "nothing to order"}`);
   if (!canOrder) {
@@ -153,6 +201,71 @@ export async function askToRestock({ store, book, chats, supplier, shopName, fro
   }
   await chats.ask(text, `${RESTOCK_APPROVAL_PREFIX}${id}`, { yes: payee ? "✅ Haan, order + pay" : "✅ Haan, order karo", no: "❌ Nahi" });
   return "asked";
+}
+
+/** What is low and hasn't been asked about, or, for a hold, which of its products are still low. */
+async function newlyLow({ store, book, now }: { store: KhataStore; book: RestockBook; now: Date }, holdId?: string) {
+  const products = await store.listProducts();
+  const low = lowProducts(products);
+  if (holdId) {
+    const held = await book.held(holdId);
+    const fresh = held ? low.filter((p) => held.has(p.id)) : [];
+    if (held && fresh.length === 0) await book.close(holdId, "expired", LET_GO); // stock came in meanwhile
+    return { fresh, products };
+  }
+  if (low.length === 0) return { fresh: [], products };
+  const asked = await book.askedSince(new Date(now.getTime() - ASK_AGAIN_AFTER_MS));
+  return { fresh: low.filter((p) => !asked.has(p.id)), products };
+}
+
+/** Marks a hold as never asked, so its products can be asked about again. */
+const LET_GO = { holding: false, quoteExpired: true };
+
+/** Saves an ask, in place of its hold if it has one. Null when that hold was settled before. */
+async function keepAsk(book: RestockBook, holdId: string | undefined, ask: NewAsk): Promise<string | null> {
+  if (!holdId) return book.open(ask);
+  return (await book.settle(holdId, ask)) ? holdId : null;
+}
+
+/**
+ * Tells the owner what the restock agent decided: the order it suggests, with its reasons and a
+ * Haan button, or that it would wait. A wait it already told them about is kept to itself.
+ */
+export async function tellAdvice({ store, book, chats, fromBalance = false, now = new Date() }: Omit<RestockDeps, "supplier" | "shopName">, holdId: string, advice: RestockAdvice): Promise<"none" | "asked" | "told"> {
+  const { fresh } = await newlyLow({ store, book, now }, holdId);
+  if (fresh.length === 0) return "none";
+  const quote = advice.action === "order" ? advice.quote : null;
+  const waiting = quote ? null : await book.waitingSince(new Date(now.getTime() - ASK_AGAIN_AFTER_MS));
+  const payee = quote ? await payeeFor(store, quote.supplier) : undefined;
+  const text = restockAdviceText(fresh, advice, payee ? { to: payee.account!, fromBalance } : null);
+  const id = await keepAsk(book, holdId, {
+    productIds: fresh.map((p) => p.id),
+    quoteId: quote?.quoteId ?? null,
+    totalPaise: quote?.totalPaise ?? null,
+    summary: quote ? `Restock from ${quote.supplier}: ${quote.total}` : `Waiting on ${fresh.map((p) => p.name).join(", ")}`,
+    expiresAt: quote?.validUntil ? new Date(quote.validUntil) : new Date(now.getTime() + WAIT_AGAIN_AFTER_MS),
+    offered: Boolean(quote),
+    waited: !quote,
+  });
+  if (!id) return "none";
+  const reasons = (list: RestockAdvice["order"]) => list.map((a) => `${a.product.name}: ${a.why}`);
+  await store.audit("restock_advice", {
+    approvalId: id,
+    decision: advice.action,
+    order: reasons(advice.order),
+    left: reasons(advice.left),
+    ...(quote ? { supplier: quote.supplier, totalPaise: quote.totalPaise } : {}),
+    looked: [...new Set(advice.trail)],
+    rounds: advice.rounds,
+    sentBack: advice.sentBack,
+  });
+  if (quote) {
+    await chats.ask(text, `${RESTOCK_APPROVAL_PREFIX}${id}`, { yes: payee ? "✅ Haan, order + pay" : "✅ Haan, order karo", no: "❌ Nahi" });
+    return "asked";
+  }
+  if (fresh.every((p) => waiting!.has(p.id))) return "none";
+  await chats.tell(text);
+  return "told";
 }
 
 /** `paying`: a transfer from the balance is on its way, so the caller watches it to say when it lands. */
@@ -237,8 +350,25 @@ export function stillAsked(asks: { productIds: string[]; at: string }[], stockIn
 }
 
 export function supabaseRestockBook(admin: SupabaseClient, merchantId: string): RestockBook {
-  const rows = () => admin.from("approvals").select("id, payload, expires_at, created_at").eq("merchant_id", merchantId).eq("action", "purchase_order");
-  type Row = { id: string; payload: { kind?: string; productIds?: string[]; quoteId?: string | null; quoteExpired?: boolean } | null; expires_at: string; created_at: string };
+  const rows = () => admin.from("approvals").select("id, status, payload, expires_at, created_at").eq("merchant_id", merchantId).eq("action", "purchase_order");
+  type Row = { id: string; status: string; payload: RestockPayload | null; expires_at: string; created_at: string };
+  const rowFor = (ask: NewAsk) => ({
+    // An ask with nothing to order is a notice: it is kept only so the product isn't asked about again.
+    status: ask.offered ? "pending" : "expired",
+    summary: ask.summary,
+    payload: { kind: "restock", productIds: ask.productIds, quoteId: ask.quoteId, ...(ask.waited ? { waited: true } : {}) } satisfies RestockPayload,
+    amount_paise: ask.totalPaise,
+    expires_at: ask.expiresAt.toISOString(),
+  });
+  const insert = async (row: ReturnType<typeof rowFor> | (Omit<ReturnType<typeof rowFor>, "payload"> & { payload: RestockPayload })) => {
+    const { data, error } = await admin
+      .from("approvals")
+      .insert({ merchant_id: merchantId, action: "purchase_order", requested_by: "restock", ...row })
+      .select("id")
+      .single();
+    if (error || !data) throw new Error(`Save restock ask failed: ${error?.message}`);
+    return data.id as string;
+  };
   return {
     async askedSince(since) {
       const [{ data, error }, { data: stockIns }] = await Promise.all([
@@ -246,29 +376,48 @@ export function supabaseRestockBook(admin: SupabaseClient, merchantId: string): 
         admin.from("stock_movements").select("product_id, created_at").eq("merchant_id", merchantId).gt("delta", 0).gte("created_at", since.toISOString()),
       ]);
       if (error) throw new Error(`Read restock asks failed: ${error.message}`);
+      const now = new Date();
       const asks = ((data ?? []) as Row[])
-        .filter((row) => row.payload?.kind === "restock" && !row.payload.quoteExpired)
+        .filter((row) => row.payload && stillCounts(row.payload, new Date(row.created_at), now))
         .map((row) => ({ productIds: row.payload?.productIds ?? [], at: row.created_at }));
       return stillAsked(asks, ((stockIns ?? []) as { product_id: string; created_at: string }[]).map((m) => ({ productId: m.product_id, at: m.created_at })));
     },
-    async open({ productIds, quoteId, totalPaise, summary, expiresAt, offered }) {
+    open: (ask) => insert(rowFor(ask)),
+    hold: (productIds) =>
+      insert({
+        status: "expired", // not an ask yet: nothing for the owner to answer
+        summary: "Working out what to restock",
+        payload: { kind: "restock", productIds, holding: true },
+        amount_paise: null,
+        expires_at: new Date(Date.now() + HOLD_MS).toISOString(),
+      }),
+    async held(id) {
+      const { data } = await rows().eq("id", id).maybeSingle();
+      const payload = (data as Row | null)?.payload;
+      return payload?.kind === "restock" && payload.holding ? new Set(payload.productIds ?? []) : null;
+    },
+    async settle(id, ask) {
+      // created_at moves to now: a typed "haan" answers the ask only if it came after Munshi's last reply.
       const { data, error } = await admin
         .from("approvals")
-        .insert({
-          merchant_id: merchantId,
-          action: "purchase_order",
-          // An ask with nothing to order is a notice: it is kept only so the product isn't asked about again.
-          status: offered ? "pending" : "expired",
-          summary,
-          payload: { kind: "restock", productIds, quoteId },
-          amount_paise: totalPaise,
-          requested_by: "restock",
-          expires_at: expiresAt.toISOString(),
-        })
-        .select("id")
-        .single();
-      if (error || !data) throw new Error(`Save restock ask failed: ${error?.message}`);
-      return data.id as string;
+        .update({ ...rowFor(ask), created_at: new Date().toISOString() })
+        .eq("id", id)
+        .eq("merchant_id", merchantId)
+        .eq("payload->>holding", "true")
+        .select("id");
+      if (error) throw new Error(`Save restock ask failed: ${error.message}`);
+      return (data ?? []).length > 0;
+    },
+    async waitingSince(since) {
+      const { data } = await rows().gte("created_at", since.toISOString());
+      return new Set(((data ?? []) as Row[]).filter((row) => row.payload?.kind === "restock" && row.payload.waited).flatMap((row) => row.payload?.productIds ?? []));
+    },
+    async answers(limit) {
+      const { data } = await rows().order("created_at", { ascending: false }).limit(limit * 3);
+      return ((data ?? []) as Row[])
+        .filter((row) => row.payload?.kind === "restock" && !row.payload.holding)
+        .slice(0, limit)
+        .map((row) => ({ at: new Date(row.created_at), productIds: row.payload?.productIds ?? [], status: row.status }));
     },
     async pending(id) {
       const { data } = await rows().eq("id", id).eq("status", "pending").maybeSingle();
@@ -325,20 +474,100 @@ function storeFor(admin: SupabaseClient, merchantId: string) {
   return createSupabaseKhataStore(admin, merchantId, { source: "telegram", actor: "restock" });
 }
 
-/** After a turn, and every evening: asks about anything newly low. Never throws. */
+async function depsFor(admin: SupabaseClient, merchantId: string): Promise<RestockDeps> {
+  const [chats, { data: shop }] = await Promise.all([linkedChats(admin, merchantId), admin.from("merchants").select("shop_name").eq("id", merchantId).single()]);
+  return {
+    store: storeFor(admin, merchantId),
+    book: supabaseRestockBook(admin, merchantId),
+    chats,
+    supplier: configuredSupplier(),
+    shopName: shop?.shop_name ?? "Shop",
+    fromBalance: payoutsConfigured(),
+  };
+}
+
+/** MUNSHI_RESTOCK_AGENT=off goes back to the fixed rule, without a deploy of code. */
+const agentOn = (supplier: SupplierAgent | undefined) => Boolean(supplier) && modelConfigured() && process.env.MUNSHI_RESTOCK_AGENT !== "off";
+
+/** Starts the restock agent in the background for what is newly low. */
+async function startAgent(deps: RestockDeps, merchantId: string): Promise<"none" | "thinking" | "failed"> {
+  const { fresh } = await newlyLow({ store: deps.store, book: deps.book, now: new Date() });
+  if (fresh.length === 0) return "none";
+  const holdId = await deps.book.hold(fresh.map((p) => p.id));
+  try {
+    const [{ start }, { restockAgent }] = await Promise.all([import("workflow/api"), import("@/workflows/restock-agent")]);
+    await start(restockAgent, [{ merchantId, holdId }]);
+    return "thinking";
+  } catch (error) {
+    console.error("[munshi] couldn't start the restock agent:", error instanceof Error ? error.message : error);
+    await deps.book.close(holdId, "expired", LET_GO);
+    return "failed";
+  }
+}
+
+/** The restock agent's decision for what a hold is about. Null when it couldn't decide. Never throws. */
+export async function thinkAboutRestock(admin: SupabaseClient, merchantId: string, holdId: string): Promise<RestockAdvice | null> {
+  const started = Date.now();
+  try {
+    const { store, book, supplier, shopName } = await depsFor(admin, merchantId);
+    if (!supplier) return null;
+    const { fresh, products } = await newlyLow({ store, book, now: new Date() }, holdId);
+    if (fresh.length === 0) return null;
+    const advice = await traced({ merchantId, channel: "restock", reason: "agent" }, () =>
+      runRestockAgent({
+        model: configuredModel(),
+        store,
+        supplier,
+        shopName,
+        low: fresh,
+        recall: (about) => recallNote(admin, merchantId, about, []),
+        pastAnswers: async () => pastAnswers(await book.answers(8), products),
+        abortSignal: AbortSignal.timeout(AGENT_BUDGET_MS),
+      }),
+    );
+    const took = `${((Date.now() - started) / 1000).toFixed(1)} s`;
+    if (!advice) console.warn(`[munshi] restock agent: no plan passed the checks in ${took}; using the fixed rule`);
+    else console.info(`[munshi] restock agent: ${advice.action} in ${took}, ${advice.rounds} rounds, ${advice.sentBack} sent back; looked at ${advice.trail.join(", ")}`);
+    return advice;
+  } catch (error) {
+    console.error("[munshi] restock agent failed; using the fixed rule:", error instanceof Error ? error.message : error);
+    return null;
+  } finally {
+    await flushTraces();
+  }
+}
+
+/** Tells the owner the agent's decision, or, without one, asks by the fixed rule. */
+export async function finishRestock(admin: SupabaseClient, merchantId: string, holdId: string, advice: RestockAdvice | null) {
+  const deps = await depsFor(admin, merchantId);
+  return advice ? tellAdvice(deps, holdId, advice) : askToRestock(deps, holdId);
+}
+
+const ANSWERS: Record<string, string> = { executed: "ordered it", rejected: "said no", pending: "hasn't answered yet", failed: "said yes, but the order failed" };
+
+/** "20 Dec: Poha, Rice: said no", for the agent to learn from. */
+export function pastAnswers(answers: { at: Date; productIds: string[]; status: string }[], products: Product[]): string[] {
+  return answers.flatMap(({ at, productIds, status }) => {
+    const names = productIds.flatMap((id) => products.find((p) => p.id === id)?.name ?? []);
+    const answer = ANSWERS[status];
+    if (!answer || names.length === 0) return [];
+    return [`${at.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" })}: asked about ${names.join(", ")}, the owner ${answer}`];
+  });
+}
+
+/**
+ * After a turn, and every evening: has the restock agent look into anything newly low, or, when it
+ * is off or can't start, asks by the fixed rule. Never throws.
+ */
 export async function alertLowStock(admin: SupabaseClient, merchantId: string) {
   try {
-    const chats = await linkedChats(admin, merchantId);
-    if (chats.count === 0) return "none";
-    const { data: shop } = await admin.from("merchants").select("shop_name").eq("id", merchantId).single();
-    return await askToRestock({
-      store: storeFor(admin, merchantId),
-      book: supabaseRestockBook(admin, merchantId),
-      chats,
-      supplier: configuredSupplier(),
-      shopName: shop?.shop_name ?? "Shop",
-      fromBalance: payoutsConfigured(),
-    });
+    const deps = await depsFor(admin, merchantId);
+    if (deps.chats.count === 0) return "none";
+    if (agentOn(deps.supplier)) {
+      const started = await startAgent(deps, merchantId);
+      if (started !== "failed") return started;
+    }
+    return await askToRestock(deps);
   } catch (error) {
     console.error("[munshi] low-stock check failed:", error instanceof Error ? error.message : error);
     return "none";

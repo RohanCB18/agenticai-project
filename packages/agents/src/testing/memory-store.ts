@@ -1,5 +1,6 @@
 import type { Balance, Customer, KhataStore, LedgerEntry, Memory, PaymentCheck, PaymentLink, PaymentQr, Product, Supplier, SupplierPayout } from "../store";
 import type { SupplierOrder } from "../supplier";
+import { orderGoods, pagesOverpaid, paidByWords, supplierAccount } from "../supplier-account";
 
 /** In-memory KhataStore for tests and evals. Mirrors the Supabase semantics. */
 export class MemoryStore implements KhataStore {
@@ -157,6 +158,9 @@ export class MemoryStore implements KhataStore {
     return product;
   }
 
+  /** Set by tests that need sales: how much of each product (by id) sold since a time. */
+  soldSince?: KhataStore["soldSince"];
+
   supplierOrders: (SupplierOrder & { quoteId: string })[] = [];
 
   async saveSupplierOrder(order: SupplierOrder & { quoteId: string }) {
@@ -177,12 +181,41 @@ export class MemoryStore implements KhataStore {
     return this.suppliers;
   }
 
+  /** What the owner gave a supplier themselves: ledger entries Cashfree didn't write. */
+  private outside(supplierIds: Set<string>) {
+    return this.entries.filter((e) => e.kind === "supplier_payment" && e.source !== "webhook" && e.supplierId && supplierIds.has(e.supplierId));
+  }
+
   async recentSupplierPayouts(supplierId: string) {
-    return this.payouts
+    const payouts = this.payouts
       .filter((p) => p.supplierId === supplierId)
       .reverse()
       .slice(0, 3)
       .map((p) => ({ amountPaise: p.amountPaise, status: p.status, utr: p.utr, at: p.at ?? new Date().toISOString() }));
+    const given = this.outside(new Set([supplierId]))
+      .slice(-3)
+      .reverse()
+      .map((e) => ({ amountPaise: e.amountPaise, status: "success" as const, utr: null, at: e.createdAt, paidBy: paidByWords(e.note) }));
+    return [...given, ...payouts].sort((a, b) => b.at.localeCompare(a.at));
+  }
+
+  async recordSupplierPayment({ supplier, amountPaise, paidBy }: Parameters<KhataStore["recordSupplierPayment"]>[0]) {
+    let id = supplier.id;
+    if (!id) {
+      id = this.id("sup");
+      this.suppliers.push({ id, name: supplier.name, aliases: [], account: null, verified: false });
+    }
+    const wrong = pagesOverpaid(await this.supplierAccount(supplier.name), amountPaise);
+    const entry = await this.addLedgerEntry({ kind: "supplier_payment", amountPaise, note: paidBy });
+    entry.supplierId = id;
+    const closedPages: number[] = [];
+    for (const amount of wrong) {
+      const page = this.payouts.find((p) => p.supplierId === id && p.status === "pending" && p.paymentUrl && p.amountPaise === amount);
+      if (!page) continue;
+      page.status = "failed";
+      closedPages.push(amount);
+    }
+    return { entry, closedPages };
   }
 
   /** Test hooks: when an order was placed and, once it came, when it was delivered. */
@@ -210,11 +243,22 @@ export class MemoryStore implements KhataStore {
   }
 
   async unpaidSupplierOrders(supplierName: string) {
-    const paying = new Set(this.payouts.filter((p) => p.status === "pending" || p.status === "success").map((p) => p.supplierOrderId));
-    return this.supplierOrders
-      .filter((o) => o.supplier.toLowerCase() === supplierName.toLowerCase() && !paying.has(o.orderId))
-      .map((o) => ({ id: o.orderId, orderRef: o.orderId, totalPaise: o.totalPaise, createdAt: new Date().toISOString() }))
-      .reverse();
+    return (await this.supplierAccount(supplierName)).due;
+  }
+
+  async supplierAccount(supplierName: string) {
+    const isThem = (name: string) => name.toLowerCase() === supplierName.toLowerCase();
+    const ids = new Set(this.suppliers.filter((s) => isThem(s.name)).map((s) => s.id));
+    const now = new Date().toISOString();
+    return supplierAccount(
+      this.supplierOrders
+        .filter((o) => isThem(o.supplier))
+        .map((o) => ({ id: o.orderId, orderRef: o.orderId, totalPaise: o.totalPaise, createdAt: this.supplierOrderTimes.get(o.orderId)?.orderedAt ?? now, goods: orderGoods(o.lines) })),
+      [
+        ...this.payouts.filter((p) => ids.has(p.supplierId)).map((p) => ({ orderId: p.supplierOrderId ?? null, amountPaise: p.amountPaise, status: p.status, hasPage: Boolean(p.paymentUrl) })),
+        ...this.outside(ids).map((e) => ({ orderId: null, amountPaise: e.amountPaise, status: "success" as const, hasPage: false })),
+      ],
+    );
   }
 
   charts: { id: string; title: string; png: Uint8Array }[] = [];

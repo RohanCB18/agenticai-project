@@ -11,6 +11,11 @@ describe("describeActivity", () => {
     expect(a.meta).toBe("to Ramesh");
   });
 
+  it("shows cash given to a supplier as cash, not as a payment Munshi made", () => {
+    const a = describeActivity(row("supplier_payment_recorded", { supplier: "Sharma Traders", amountPaise: 50000, paidBy: "in cash" }));
+    expect(a).toMatchObject({ actor: "Munshi", title: "noted ₹500 you gave a supplier", meta: "to Sharma Traders, in cash" });
+  });
+
   it("marks money that came in as good news", () => {
     const a = describeActivity(row("payment_link_paid", { newlyPaid: 12050 }, "cashfree"));
     expect(a).toMatchObject({ actor: "Cashfree", tone: "success", title: "confirmed ₹120.50 received" });
@@ -21,6 +26,12 @@ describe("describeActivity", () => {
     expect(a.tone).toBe("danger");
     expect(a.title).toBe("delivered 3 items");
     expect(a.meta).toBe("1 line couldn't be matched to your stock");
+  });
+
+  it("shows what the restock agent checked, decided and why", () => {
+    const order = describeActivity(row("restock_advice", { decision: "order", totalPaise: 260000, order: ["Rice: Sells 4 kg a day."], left: ["Poha: 20 kg is already on its way."], looked: ["sales", "your notes", "quote"] }, "restock"));
+    expect(order).toMatchObject({ title: "worked out a restock of ₹2,600", meta: "Checked sales, your notes", detail: "Rice: Sells 4 kg a day. · Poha: 20 kg is already on its way." });
+    expect(describeActivity(row("restock_advice", { decision: "wait", left: ["Tea: It isn't selling."] }, "restock")).title).toBe("looked into low stock and chose to wait");
   });
 
   it("still reads sensibly for an action it doesn't know", () => {
