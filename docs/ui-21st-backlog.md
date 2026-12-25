@@ -23,7 +23,7 @@ Ids are 21st.dev component ids (search results, 2026-12-05). Prefer components t
 | 5 | Landing | Testimonials Marquee (31653) | Shop-owner quotes scrolling in two rows | skipped (redesign) |
 | 6 | Welcome | Onboarding Stepper (47854) | Welcome page as a 3-step setup (shop, language, first customer) | done (2026-12-22) |
 | 6 | Chat | Chat Messages (20129) | Message bubbles and typing indicator | done (2026-12-23) |
-| 7 | Suppliers | Bento Card Payment (46789) | Supplier payment lifecycle card with stepper and status chips | todo |
+| 7 | Suppliers | Bento Card Payment (46789) | Supplier payment lifecycle card with stepper and status chips | done (2026-12-25) |
 | 7 | Settings | Animated Tabs (24930) | Settings split into tabs (Sign-in, API tokens, Shop) | skipped (redesign) |
 
 Stop when this table is done, or earlier if the pages look finished: the job deletes itself.

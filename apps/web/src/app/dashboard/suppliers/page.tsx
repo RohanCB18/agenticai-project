@@ -1,10 +1,11 @@
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { ArrowUpRight, Banknote, Clock, Truck } from "lucide-react";
+import { ArrowUpRight, Clock, Truck } from "lucide-react";
 import { paidByWords } from "@munshi/agents";
 import { formatINR } from "@munshi/db";
 import { Badge, Card, CardHeader, EmptyState, Loading, PageHeader, button } from "@/components/ui/kit";
 import { Stagger, StaggerItem } from "@/components/ui/motion";
+import { type PaymentStatus, type SupplierPayment, SupplierPaymentCard } from "@/components/ui/supplier-payment-card";
 import { getCurrentMerchant } from "@/lib/auth";
 import { payoutsConfigured } from "@/lib/cashfree-payouts";
 import { createSupabaseKhataStore } from "@/lib/khata-store";
@@ -29,7 +30,16 @@ export default function SuppliersPage() {
 const STATUS_LABEL: Record<string, string> = { pending: "Waiting for you to pay", success: "Paid", failed: "Not paid", reversed: "Returned" };
 /** A Payouts transfer that is pending is already on its way from the balance: nothing for the owner to do. */
 const statusLabel = (status: string, provider: string | null) => (status === "pending" && provider === "payouts" ? "On its way" : (STATUS_LABEL[status] ?? status));
-const statusTone = (status: string) => (status === "success" ? "success" : status === "pending" ? "warn" : "danger") as "success" | "warn" | "danger";
+/** Where a Cashfree payment stands, in the payment card's words. */
+const statusOf = (status: string, provider: string | null): PaymentStatus =>
+  status === "success" ? "paid" : status === "pending" ? (provider === "payouts" ? "paying" : "waiting") : status === "reversed" ? "returned" : "failed";
+
+/** The first moment of this month in India, as an ISO time. */
+function monthStartInIndia(now = new Date()): string {
+  const IST = 5.5 * 3_600_000;
+  const here = new Date(now.getTime() + IST);
+  return new Date(Date.UTC(here.getUTCFullYear(), here.getUTCMonth(), 1) - IST).toISOString();
+}
 
 async function Suppliers() {
   await connection();
@@ -42,14 +52,14 @@ async function Suppliers() {
   }
   const balance = payoutsConfigured();
   const supabase = await createClient();
-  const [{ data: suppliers }, { data: payouts }, { data: given }] = await Promise.all([
+  const [{ data: suppliers }, { data: payouts }, { data: given }, { data: thisMonth }] = await Promise.all([
     supabase
       .from("suppliers")
       .select("id, name, payout_vpa, payout_account_last4, payout_ifsc, beneficiary_status, beneficiary_verified, cashfree_beneficiary_id, cashfree_vendor_id")
       .order("name"),
     supabase
       .from("supplier_payouts")
-      .select("id, amount_paise, status, status_description, utr, payment_url, provider, created_at, suppliers(name), supplier_orders(lines)")
+      .select("id, amount_paise, status, status_description, utr, payment_url, provider, created_at, suppliers(name), supplier_orders(lines, status, order_ref)")
       .order("created_at", { ascending: false })
       .limit(10),
     // Money the owner gave a supplier themselves and told Munshi about. "webhook" entries are the payouts above.
@@ -61,11 +71,62 @@ async function Suppliers() {
       .not("supplier_id", "is", null)
       .order("created_at", { ascending: false })
       .limit(10),
+    // Every payment to a supplier this month: Cashfree ones are in the khata too, as "webhook" entries.
+    supabase.from("ledger_entries").select("amount_paise").eq("kind", "supplier_payment").gte("created_at", monthStartInIndia()),
   ]);
   const nameOf = new Map((suppliers ?? []).map((s) => [s.id as string, s.name as string]));
   const payments = [...(payouts ?? []).map((p) => ({ ...p, by: null })), ...(given ?? []).map((g) => ({ ...g, by: paidByWords(g.note) }))]
     .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
     .slice(0, 10);
+  const paidThisMonth = (thisMonth ?? []).reduce((sum, e) => sum + Number(e.amount_paise), 0);
+
+  const entries: SupplierPayment[] = payments.map((p) => {
+    const day = new Date(p.created_at).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" });
+    const amount = formatINR(Number(p.amount_paise));
+    if (p.by !== null) {
+      return {
+        id: p.id,
+        supplier: nameOf.get(p.supplier_id) ?? "Supplier",
+        amount,
+        day,
+        how: "You paid this yourself",
+        byHand: true,
+        status: "paid",
+        label: p.by === "outside Munshi" ? "Paid outside Munshi" : `Paid ${p.by}`,
+        orderRef: null,
+        goods: null,
+        delivered: null,
+        note: null,
+      };
+    }
+    const supplier = (p.suppliers as unknown as { name: string } | null)?.name ?? "Supplier";
+    const order = p.supplier_orders as unknown as { lines: unknown; status: string; order_ref: string | null } | null;
+    const status = statusOf(p.status, p.provider);
+    return {
+      id: p.id,
+      supplier,
+      amount,
+      day,
+      how: p.provider === "payouts" ? "From your Cashfree balance" : "On a Cashfree payment page",
+      byHand: false,
+      status,
+      label: statusLabel(p.status, p.provider),
+      orderRef: order?.order_ref ?? null,
+      goods: orderedGoods(order?.lines) || null,
+      delivered: order ? order.status === "delivered" : null,
+      note: p.utr ? `UTR ${p.utr}` : status === "failed" && p.status_description ? p.status_description : null,
+      action:
+        status === "waiting" && p.payment_url ? (
+          <a href={p.payment_url} target="_blank" rel="noreferrer" className={button({ size: "sm" })}>
+            Pay now <ArrowUpRight className="size-3.5" />
+          </a>
+        ) : status === "failed" ? (
+          <AskButton ask={`${supplier} ko ${Number(p.amount_paise) / 100} rupaye payment kar do`} className={button({ variant: "secondary", size: "sm" })}>
+            Try again
+          </AskButton>
+        ) : undefined,
+    };
+  });
 
   // Orders the shop hasn't paid for: without them, a list of payments reads as if an order were missing.
   const store = createSupabaseKhataStore(supabase, merchant.id, { source: "chat", actor: "owner" });
@@ -113,52 +174,12 @@ async function Suppliers() {
         </Card>
       )}
 
-      {payments.length > 0 && (
+      {entries.length > 0 && (
         <Card>
-          <CardHeader icon={<Banknote />} title="Recent payments to suppliers" description="The last 10, newest first" />
-          <Stagger as="ul" className="divide-y divide-line border-t border-line">
-            {payments.map((p) => {
-              const day = new Date(p.created_at).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" });
-              if (p.by !== null) {
-                return (
-                  <StaggerItem as="li" key={p.id} className="flex flex-wrap items-center justify-between gap-4 px-5 py-3.5 transition-colors hover:bg-accent-soft/30">
-                    <div>
-                      <p className="font-medium">{nameOf.get(p.supplier_id) ?? "Supplier"}</p>
-                      <p className="text-sm text-muted">{day} · You paid this yourself</p>
-                    </div>
-                    <div className="flex flex-col items-end gap-1">
-                      <p className="text-lg font-semibold tabular-nums">{formatINR(Number(p.amount_paise))}</p>
-                      <Badge>{p.by === "outside Munshi" ? "Paid outside Munshi" : `Paid ${p.by}`}</Badge>
-                    </div>
-                  </StaggerItem>
-                );
-              }
-              const supplier = (p.suppliers as unknown as { name: string } | null)?.name ?? "Supplier";
-              const goods = orderedGoods((p.supplier_orders as unknown as { lines: unknown } | null)?.lines);
-              return (
-                <StaggerItem as="li" key={p.id} className="flex flex-wrap items-center justify-between gap-4 px-5 py-3.5 transition-colors hover:bg-accent-soft/30">
-                  <div>
-                    <p className="font-medium">{supplier}</p>
-                    {goods && <p className="text-pretty">{goods}</p>}
-                    <p className="text-sm text-muted">
-                      {day}
-                      {p.utr ? ` · UTR ${p.utr}` : ""}
-                      {p.status === "failed" && p.status_description ? ` · ${p.status_description}` : ""}
-                    </p>
-                  </div>
-                  <div className="flex flex-col items-end gap-1">
-                    <p className="text-lg font-semibold tabular-nums">{formatINR(Number(p.amount_paise))}</p>
-                    <Badge tone={statusTone(p.status)}>{statusLabel(p.status, p.provider)}</Badge>
-                    {p.status === "pending" && p.payment_url && (
-                      <a href={p.payment_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm font-medium text-accent underline-offset-4 hover:underline">
-                        Pay now <ArrowUpRight className="size-3.5" />
-                      </a>
-                    )}
-                  </div>
-                </StaggerItem>
-              );
-            })}
-          </Stagger>
+          <CardHeader title="Payments to suppliers" description="The last 10. Pick one to see where it stands." />
+          <div className="px-5 pb-5">
+            <SupplierPaymentCard payments={entries} toPayPaise={unpaidTotal} paidThisMonthPaise={paidThisMonth} />
+          </div>
         </Card>
       )}
 
